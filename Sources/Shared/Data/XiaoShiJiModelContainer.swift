@@ -11,62 +11,91 @@
 
 import Foundation
 import SwiftData
+import OSLog
 
 public enum XiaoShiJiModelContainer {
 
-    /// 所有模型类型。加模型记得同步加到这里。
-    public static let schema = Schema([
-        WisdomRecord.self,
-        StoneShelfItem.self,
-        ReadingSession.self
-    ])
+    private static let logger = Logger(subsystem: "com.example.xiaoshiji", category: "Storage")
 
-    /// 数据库文件地址（App Group 可用时）。
-    public static var storeURL: URL? {
-        let base: URL
-        if let groupURL = AppGroup.containerURL {
-            base = groupURL.appendingPathComponent("Application Support", isDirectory: true)
-        } else {
-            let support = try? FileManager.default.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: false
-            )
-            guard let support else { return nil }
-            base = support
-        }
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base.appendingPathComponent("XiaoShiJi.store")
+    /// 所有模型类型。加模型记得同步加到这里。
+    /// 使用 computed property 兼容 Xcode 15.4 严格并发检查（iOS 17 SDK 中 Schema 未标记 Sendable）。
+    public static var schema: Schema {
+        Schema([
+            WisdomRecord.self,
+            StoneShelfItem.self,
+            ReadingSession.self
+        ])
     }
 
-    /// 共享配置。
+    /// 数据库文件地址（优先 App Group 容器，其次本地 Application Support）。
+    public static var storeURL: URL? {
+        if let groupURL = AppGroup.containerURL {
+            return groupURL
+                .appendingPathComponent("Application Support", isDirectory: true)
+                .appendingPathComponent("XiaoShiJi.store")
+        }
+        guard let support = try? FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) else {
+            return nil
+        }
+        return support.appendingPathComponent("XiaoShiJi.store")
+    }
+
+    /// 共享配置（明确关闭 CloudKit，避免与 @Attribute(.unique) 冲突）。
     public static var configuration: ModelConfiguration {
         if let url = storeURL {
-            return ModelConfiguration("XiaoShiJi", schema: schema, url: url)
+            return ModelConfiguration(
+                "XiaoShiJi",
+                schema: schema,
+                url: url,
+                cloudKitDatabase: .none
+            )
         }
-        return ModelConfiguration("XiaoShiJi", schema: schema)
+        return ModelConfiguration(
+            "XiaoShiJi",
+            schema: schema,
+            groupContainer: .none,
+            cloudKitDatabase: .none
+        )
     }
 
     /// App 用的主容器（内存里也放一份给预览用）。
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
+        let currentSchema = schema
         let config: ModelConfiguration
         if inMemory {
-            config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+            config = ModelConfiguration(
+                schema: currentSchema,
+                isStoredInMemoryOnly: true,
+                cloudKitDatabase: .none
+            )
         } else {
+            if let url = storeURL {
+                let dir = url.deletingLastPathComponent()
+                do {
+                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                } catch {
+                    logger.error("Failed to create store directory: \(error.localizedDescription, privacy: .public)")
+                }
+            } else {
+                logger.warning("App Group container unavailable; falling back to default local store.")
+            }
             config = Self.configuration
         }
-        return try ModelContainer(for: schema, configurations: [config])
+        return try ModelContainer(for: currentSchema, configurations: [config])
     }
 
     /// 预览与测试用的内存容器（一定成功，不碰磁盘）。
     public static func makePreviewContainer() -> ModelContainer {
-        (try? ModelContainer(
-            for: schema,
-            configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
-        )) ?? {
-            fatalError("连内存数据库都建不出来：模型定义有误")
-        }()
+        do {
+            return try makeContainer(inMemory: true)
+        } catch {
+            fatalError("连内存数据库都建不出来：模型定义有误 (\(error))")
+        }
     }
 
     @MainActor

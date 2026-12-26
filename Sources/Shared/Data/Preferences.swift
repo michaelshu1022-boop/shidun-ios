@@ -9,6 +9,9 @@
 import Foundation
 import CoreGraphics
 import Observation
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// 纸面主题（对应 DESIGN.md 的「纸面」概念：米纸 / 暗洞 / 跟随系统）。
 public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -73,9 +76,14 @@ public final class PreferencesStore {
 
     // MARK: - 值
 
-    /// 纸面主题。
+    /// 纸面主题（默认跟随系统，使系统浅色/深色外观自然生效）。
     public var surface: PaperSurface {
-        didSet { defaults.set(surface.rawValue, forKey: Key.surface) }
+        didSet {
+            defaults.set(surface.rawValue, forKey: Key.surface)
+            #if canImport(WidgetKit)
+            WidgetCenter.shared.reloadAllTimelines()
+            #endif
+        }
     }
 
     /// 每日提醒是否开启。
@@ -85,7 +93,14 @@ public final class PreferencesStore {
 
     /// 每日提醒的时间（从当天 0 点起的分钟数；默认 7:30 = 450）。
     public var reminderMinutes: Int {
-        didSet { defaults.set(reminderMinutes, forKey: Key.reminderMinutes) }
+        didSet {
+            let clamped = Self.clampMinutes(reminderMinutes)
+            if reminderMinutes != clamped {
+                reminderMinutes = clamped
+                return
+            }
+            defaults.set(clamped, forKey: Key.reminderMinutes)
+        }
     }
 
     /// 画笔粗细。
@@ -108,12 +123,12 @@ public final class PreferencesStore {
     public init(defaults: UserDefaults = AppGroup.defaults) {
         self.defaults = defaults
 
-        let surfaceRaw = defaults.string(forKey: Key.surface) ?? PaperSurface.paper.rawValue
-        self.surface = PaperSurface(rawValue: surfaceRaw) ?? .paper
+        let surfaceRaw = defaults.string(forKey: Key.surface) ?? PaperSurface.system.rawValue
+        self.surface = PaperSurface(rawValue: surfaceRaw) ?? .system
 
-        // 首次运行：提醒默认开着，但还没经过用户同意授权（授权在下一节点做）。
-        self.reminderEnabled = defaults.object(forKey: Key.reminderEnabled) as? Bool ?? true
-        self.reminderMinutes = defaults.object(forKey: Key.reminderMinutes) as? Int ?? 450
+        self.reminderEnabled = defaults.object(forKey: Key.reminderEnabled) as? Bool ?? false
+        let storedMinutes = defaults.object(forKey: Key.reminderMinutes) as? Int ?? 450
+        self.reminderMinutes = Self.clampMinutes(storedMinutes)
 
         let penRaw = defaults.string(forKey: Key.penWidth) ?? PenWidth.medium.rawValue
         self.penWidth = PenWidth(rawValue: penRaw) ?? .medium
@@ -126,16 +141,20 @@ public final class PreferencesStore {
 
     /// 提醒时间的时分（用来喂给 DatePicker / 通知调度）。
     public var reminderTime: (hour: Int, minute: Int) {
-        let clamped = max(0, min(24 * 60 - 1, reminderMinutes))
+        let clamped = Self.clampMinutes(reminderMinutes)
         return (clamped / 60, clamped % 60)
     }
 
-    /// 给小组件读的一份快照（不依赖 @Observable）。
-    public static func snapshot(defaults: UserDefaults = AppGroup.defaults) -> (surface: PaperSurface, reminderEnabled: Bool) {
-        let raw = defaults.string(forKey: Key.surface) ?? PaperSurface.paper.rawValue
+    /// 给小组件读的一份快照（不依赖 @Observable，且标记 nonisolated 供 TimelineProvider 同步读取）。
+    public nonisolated static func snapshot(defaults: UserDefaults = AppGroup.defaults) -> (surface: PaperSurface, reminderEnabled: Bool) {
+        let raw = defaults.string(forKey: Key.surface) ?? PaperSurface.system.rawValue
         return (
-            PaperSurface(rawValue: raw) ?? .paper,
-            defaults.object(forKey: Key.reminderEnabled) as? Bool ?? true
+            PaperSurface(rawValue: raw) ?? .system,
+            defaults.object(forKey: Key.reminderEnabled) as? Bool ?? false
         )
+    }
+
+    private nonisolated static func clampMinutes(_ minutes: Int) -> Int {
+        max(0, min(24 * 60 - 1, minutes))
     }
 }

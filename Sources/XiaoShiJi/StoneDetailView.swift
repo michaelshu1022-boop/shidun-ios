@@ -2,59 +2,52 @@
 //  StoneDetailView.swift
 //
 //  一块石头的详情：从石匣或历史时间线点进来都到这里。
-//  可做三件事：看全文 + 分类 + 那天的日子；取消/加回收藏；写或改随感。
-//  关掉时通知列表重新读库（shelfNeedsReload）。
+//  传入纯值路由 StoneDetailRoute（不持有活的 SwiftData @Model），
+//  因此取消收藏删除 StoneShelfItem 时绝不会触发 SwiftData 失效对象崩溃。
 //
 
 import SwiftUI
 import SwiftData
 import UIKit
 
+/// 导航到石头详情页的纯值路由。
+struct StoneDetailRoute: Hashable, Sendable {
+    let wisdomID: Int
+    /// 非 nil 表示从历史某一天进入，优先读写该 dayNumber 对应的 WisdomRecord。
+    let dayNumber: Int?
+    /// 展示用的日期（收藏日或阅读日）。
+    let displayDate: Date?
+
+    init(wisdomID: Int, dayNumber: Int? = nil, displayDate: Date? = nil) {
+        self.wisdomID = wisdomID
+        self.dayNumber = dayNumber
+        self.displayDate = displayDate
+    }
+}
+
+@MainActor
 struct StoneDetailView: View {
 
-    enum Kind {
-        /// 从石匣（收藏）列表进来：手里是 StoneShelfItem。
-        case shelf(StoneShelfItem)
-        /// 从历史时间线进来：手里是某一天 WisdomRecord。
-        case day(WisdomRecord)
-    }
+    let route: StoneDetailRoute
 
-    let kind: Kind
-
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PreferencesStore.self) private var preferences
 
-    @State private var queryRecord: WisdomRecord?
-    @State private var queryShelfItem: StoneShelfItem?
+    @State private var targetRecord: WisdomRecord?
     @State private var loaded = false
     @State private var isFavorite = false
     @State private var noteText = ""
     @State private var isEditingNote = false
     @State private var savedHint: String?
+    @State private var hintTask: Task<Void, Never>?
     @FocusState private var noteFocused: Bool
 
     private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
-
-    private var wisdomID: Int {
-        switch kind {
-        case .shelf(let item): return item.wisdomID
-        case .day(let record): return record.wisdomID
-        }
-    }
-
-    private var wisdom: Wisdom? { WisdomLibrary.wisdom(id: wisdomID) }
-
-    private var dayDate: Date? {
-        switch kind {
-        case .shelf(let item): return item.savedOnDay
-        case .day(let record): return record.day
-        }
-    }
-
-    private var noteValue: String {
-        queryRecord?.noteText ?? noteText
+    private var wisdom: Wisdom? { WisdomLibrary.wisdom(id: route.wisdomID) }
+    private var trimmedNote: String {
+        noteText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
@@ -62,33 +55,44 @@ struct StoneDetailView: View {
             palette.background.ignoresSafeArea()
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    if let day = dayDate { dateLine(day) }
+                    if let day = route.displayDate { dateLine(day) }
                     statement
                     metaRow
-                    Divider().overlay(palette.hairline)
+                    Rectangle()
+                        .fill(palette.hairline)
+                        .frame(height: 1)
                     noteBlock
                 }
                 .padding(.horizontal, Metrics.pagePadding)
                 .padding(.top, 16)
                 .padding(.bottom, 48)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .navigationTitle("这一块石头")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    if isEditingNote { commitNote() }
-                    dismiss()
-                } label: {
-                    Text(isEditingNote ? "存下" : "关上")
+            if isEditingNote {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { commitNote() }
                         .font(TypeStyle.label)
-                        .foregroundStyle(Palette.seal)
+                        .foregroundStyle(palette.seal)
                 }
             }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { commitNote() }
+                    .font(TypeStyle.label)
+                    .foregroundStyle(palette.seal)
+            }
         }
-        .task(id: wisdomID) { load() }
+        .task(id: route) { load() }
         .onDisappear {
+            hintTask?.cancel()
+            hintTask = nil
+            if isEditingNote {
+                commitNote(silently: true)
+            }
             NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
         }
     }
@@ -103,8 +107,9 @@ struct StoneDetailView: View {
     }
 
     private var statement: some View {
-        Text(wisdom?.text ?? Wisdom.placeholder.text)
-            .font(wisdom?.text.count ?? 0 <= 22 ? TypeStyle.statementCompact : TypeStyle.statementCompact)
+        let text = wisdom?.text ?? Wisdom.placeholder.text
+        return Text(text)
+            .font(text.count <= 22 ? TypeStyle.statement : TypeStyle.statementCompact)
             .foregroundStyle(palette.ink)
             .lineSpacing(8)
             .fixedSize(horizontal: false, vertical: true)
@@ -121,10 +126,15 @@ struct StoneDetailView: View {
             Button {
                 toggleFavorite()
             } label: {
-                Label(isFavorite ? "已收进石匣" : "收进石匣",
-                      systemImage: isFavorite ? "seal.fill" : "seal")
-                    .font(TypeStyle.label)
-                    .foregroundStyle(isFavorite ? Palette.seal : palette.soft)
+                Label(
+                    isFavorite ? "已收进石匣" : "收进石匣",
+                    systemImage: isFavorite ? "seal.fill" : "seal"
+                )
+                .font(TypeStyle.label)
+                .foregroundStyle(isFavorite ? palette.seal : palette.soft)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isFavorite ? "已收进石匣，轻点取消" : "收进石匣")
@@ -141,15 +151,17 @@ struct StoneDetailView: View {
                 if isEditingNote {
                     Button("完成") { commitNote() }
                         .font(TypeStyle.label)
-                        .foregroundStyle(Palette.seal)
+                        .foregroundStyle(palette.seal)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
                 } else {
-                    Button("写一句") {
-                        noteDraftStart(initial: noteValue)
-                        withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = true }
-                        noteFocused = true
+                    Button(trimmedNote.isEmpty ? "写一句" : "改一改") {
+                        beginEditingNote()
                     }
                     .font(TypeStyle.label)
                     .foregroundStyle(palette.soft)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
                 }
             }
 
@@ -159,22 +171,23 @@ struct StoneDetailView: View {
                     .font(TypeStyle.body)
                     .foregroundStyle(palette.ink)
                     .focused($noteFocused)
-                    .onSubmit { commitNote() }
                     .padding(14)
             } else {
-                Text(noteValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                     ? "还没写。"
-                     : noteValue.trimmingCharacters(in: .whitespacesAndNewlines))
-                    .font(TypeStyle.body)
-                    .foregroundStyle(noteValue.isEmpty ? palette.soft.opacity(0.75) : palette.ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
+                Button { beginEditingNote() } label: {
+                    Text(trimmedNote.isEmpty ? "还没写，点这里记一句。" : trimmedNote)
+                        .font(TypeStyle.body)
+                        .foregroundStyle(trimmedNote.isEmpty ? palette.soft : palette.ink)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(14)
+                }
+                .buttonStyle(.plain)
             }
 
             if let savedHint {
                 Text(savedHint)
                     .font(TypeStyle.footnote)
-                    .foregroundStyle(Palette.seal)
+                    .foregroundStyle(palette.seal)
                     .transition(.opacity)
             }
         }
@@ -195,92 +208,106 @@ struct StoneDetailView: View {
         guard !loaded else { return }
         loaded = true
 
-        let targetID = wisdomID
-        let recordDescriptor = FetchDescriptor<WisdomRecord>(
-            predicate: #Predicate { $0.wisdomID == targetID },
-            sortBy: [SortDescriptor(\WisdomRecord.lastSeenAt, order: .reverse)]
-        )
-        queryRecord = ((try? modelContext.fetch(recordDescriptor)) ?? []).first
+        let repo = WisdomRepository(context: modelContext)
+        let targetID = route.wisdomID
 
-        let shelfDescriptor = FetchDescriptor<StoneShelfItem>(
-            predicate: #Predicate { $0.wisdomID == targetID }
-        )
-        queryShelfItem = ((try? modelContext.fetch(shelfDescriptor)) ?? []).first
+        // 若从历史具体某一天进入，严格按 dayNumber 取那一天，避免跨轮回串改其他日子的随感。
+        if let dayNum = route.dayNumber {
+            targetRecord = repo.record(forDay: dayNum)
+        } else {
+            var recordDescriptor = FetchDescriptor<WisdomRecord>(
+                predicate: #Predicate { $0.wisdomID == targetID },
+                sortBy: [SortDescriptor(\WisdomRecord.lastSeenAt, order: .reverse)]
+            )
+            recordDescriptor.fetchLimit = 1
+            targetRecord = (try? modelContext.fetch(recordDescriptor))?.first
+        }
 
-        switch kind {
-        case .shelf(let item):
-            isFavorite = true
-            noteText = queryRecord?.noteText ?? item.caption
-        case .day(let record):
-            isFavorite = record.isFavorite
+        let shelfItem = repo.shelfItem(for: targetID)
+        isFavorite = shelfItem != nil
+
+        if let record = targetRecord, !record.noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             noteText = record.noteText
+        } else if let shelfItem, !shelfItem.caption.isEmpty {
+            noteText = shelfItem.caption
+        } else {
+            noteText = targetRecord?.noteText ?? ""
         }
     }
 
-    private func noteDraftStart(initial: String) {
-        if noteText.isEmpty { noteText = initial }
+    private func beginEditingNote() {
+        if reduceMotion {
+            isEditingNote = true
+        } else {
+            withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = true }
+        }
+        noteFocused = true
     }
 
     private func toggleFavorite() {
         let repo = WisdomRepository(context: modelContext)
         if isFavorite {
-            // 取消：从石匣拿掉，并把这一条 wisdom 对应的所有 WisdomRecord.isFavorite 归零。
-            repo.removeFromShelf(wisdomID: wisdomID)
+            repo.removeFromShelf(wisdomID: route.wisdomID)
             isFavorite = false
+            flash("已从石匣移出")
         } else {
-            repo.addToShelf(wisdomID: wisdomID, caption: noteText)
+            repo.addToShelf(
+                wisdomID: route.wisdomID,
+                caption: trimmedNote,
+                savedOnDay: route.displayDate ?? targetRecord?.day
+            )
             isFavorite = true
+            flash("已收进石匣")
         }
-        reloadFavoriteState()
+        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
         if preferences.hapticsEnabled {
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         }
-        flash("已记下")
     }
 
-    private func reloadFavoriteState() {
-        let targetID = wisdomID
-        let descriptor = FetchDescriptor<StoneShelfItem>(
-            predicate: #Predicate { $0.wisdomID == targetID }
-        )
-        isFavorite = (((try? modelContext.fetch(descriptor)) ?? []).first != nil)
-    }
-
-    private func commitNote() {
-        let trimmed = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func commitNote(silently: Bool = false) {
+        let trimmed = trimmedNote
         noteText = trimmed
         let repo = WisdomRepository(context: modelContext)
 
-        // 优先写到当前这一天对应的 WisdomRecord；没有就找同一句的其他日子；再没有就建「今天」一条。
-        if let target = resolvedRecord() {
+        if let target = targetRecord {
             repo.setNote(trimmed, on: target)
+        } else if repo.isOnShelf(wisdomID: route.wisdomID) {
+            repo.setShelfCaption(trimmed, forWisdomID: route.wisdomID)
+        } else if !trimmed.isEmpty {
+            // 既没有历史记录也已移出石匣时，写随感自动收进石匣以保证用户输入不丢失。
+            repo.addToShelf(wisdomID: route.wisdomID, caption: trimmed, savedOnDay: route.displayDate)
+            isFavorite = true
         }
-        // 收藏项上的 caption 也一起更新（即便这条没在石匣里，也不报错）。
-        let targetID = wisdomID
-        let descriptor = FetchDescriptor<StoneShelfItem>(
-            predicate: #Predicate { $0.wisdomID == targetID }
-        )
-        if let item = ((try? modelContext.fetch(descriptor)) ?? []).first {
-            item.caption = String(trimmed.prefix(80))
-            try? modelContext.save()
-        }
-        withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = false }
-        noteFocused = false
-        flash("随感存下了")
-    }
 
-    private func resolvedRecord() -> WisdomRecord? {
-        if let record = queryRecord { return record }
-        if case .day(let record) = kind { return record }
-        return nil
+        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
+        if reduceMotion {
+            isEditingNote = false
+        } else {
+            withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = false }
+        }
+        noteFocused = false
+        if !silently {
+            flash("随感存下了")
+        }
     }
 
     private func flash(_ text: String) {
-        withAnimation(.easeInOut(duration: 0.15)) { savedHint = text }
-        Task { @MainActor in
+        hintTask?.cancel()
+        if reduceMotion {
+            savedHint = text
+        } else {
+            withAnimation(.easeInOut(duration: 0.15)) { savedHint = text }
+        }
+        hintTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.6))
-            withAnimation(.easeOut(duration: 0.2)) {
+            guard !Task.isCancelled else { return }
+            if reduceMotion {
                 if savedHint == text { savedHint = nil }
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if savedHint == text { savedHint = nil }
+                }
             }
         }
     }
@@ -288,7 +315,7 @@ struct StoneDetailView: View {
 
 #Preview {
     NavigationStack {
-        Text("详情预览需要真实数据")
+        StoneDetailView(route: StoneDetailRoute(wisdomID: 0, dayNumber: nil, displayDate: Date()))
     }
     .environment(PreferencesStore(defaults: UserDefaults(suiteName: "preview") ?? .standard))
     .modelContainer(XiaoShiJiModelContainer.preview)

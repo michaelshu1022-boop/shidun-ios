@@ -1,32 +1,40 @@
 //
 //  XiaoShiJiApp.swift
 //
-//  入口。这一节点只做：拿到数据库容器、拿到偏好、把「今日」放出来。
-//  引导页、涂鸦画布、石匣列表这些界面放下一节点。
+//  入口。拿到数据库容器、拿到偏好、把根视图放出来。
 //
 
 import SwiftUI
 import SwiftData
+import OSLog
 
 @main
 struct XiaoShiJiApp: App {
 
-    @State private var preferences = PreferencesStore()
+    private static let logger = Logger(subsystem: "com.example.xiaoshiji", category: "App")
+
+    @State private var preferences: PreferencesStore
     private let container: ModelContainer
+    private let isUsingInMemoryFallback: Bool
 
     init() {
+        _preferences = State(initialValue: MainActor.assumeIsolated {
+            PreferencesStore()
+        })
         do {
             container = try XiaoShiJiModelContainer.makeContainer()
+            isUsingInMemoryFallback = false
         } catch {
-            // 万一磁盘上的库损坏（极罕见），退回内存库让 App 仍能打开，让用户至少能读今天这一句。
-            assertionFailure("数据库打不开: \(error)")
+            // 万一磁盘上的库损坏（极罕见），退回内存库让 App 仍能打开，并提示用户。
+            Self.logger.error("Failed to open persistent ModelContainer: \(error.localizedDescription, privacy: .public)")
             container = XiaoShiJiModelContainer.makePreviewContainer()
+            isUsingInMemoryFallback = true
         }
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(isUsingInMemoryFallback: isUsingInMemoryFallback)
                 .environment(preferences)
                 .preferredColorScheme(colorScheme)
         }
@@ -34,6 +42,7 @@ struct XiaoShiJiApp: App {
     }
 
     /// 纸面主题 → 系统配色方案。
+    @MainActor
     private var colorScheme: ColorScheme? {
         switch preferences.surface {
         case .paper: return .light

@@ -1,7 +1,7 @@
 //
 //  Theme.swift
 //
-//  设计 token（与 app/DESIGN.md 第 2.2 节一一对应）。
+//  设计 token（与 DESIGN.md 第 2.2 节一一对应）。
 //  颜色值都写死在这里，不用系统默认色，避免不同 iOS 版本看起来不一样。
 //
 
@@ -22,8 +22,12 @@ public enum Palette {
     // 强调
     /// 石头皮灰（次要文字、线条）
     public static let stone = Color(hex: 0x8E9299)
-    /// 朱砂印（只用于极少位置：印章、主按钮）
+    /// 朱砂印（图形/印章装饰色）
     public static let seal = Color(hex: 0xC9522C)
+    /// 朱砂印文字色（浅色纸面，满足 WCAG AA ≥ 4.5:1 对比度）
+    public static let sealLight = Color(hex: 0xB0411E)
+    /// 朱砂印文字色（深色暗洞，满足 WCAG AA ≥ 4.5:1 对比度）
+    public static let sealDark = Color(hex: 0xE6734D)
 
     // 语义
     /// 卡片底色（比纸面略亮/略暗一档）
@@ -55,22 +59,23 @@ public enum Metrics {
     public static let itemGap: CGFloat = 12
 }
 
-/// 字体：用系统自带的数列字体，中文下按字号 + 字重取（不引入第三方字体，离线可用）。
+/// 字体：使用支持动态字体（Dynamic Type）的系统语义字阶，离线可用且满足无障碍大字号缩放。
+/// 使用 computed `static var` 兼容 Xcode 15.4 严格并发检查（iOS 17 SDK 中 Font 尚未标记 Sendable）。
 public enum TypeStyle {
     /// 今日这句（大字）。
-    public static let statement = Font.system(size: 32, weight: .medium, design: .serif)
+    public static var statement: Font { .system(.title, design: .serif, weight: .medium) }
     /// 今日这句（小屏/长句时使用）。
-    public static let statementCompact = Font.system(size: 26, weight: .medium, design: .serif)
+    public static var statementCompact: Font { .system(.title2, design: .serif, weight: .medium) }
     /// 页面标题。
-    public static let title = Font.system(size: 22, weight: .semibold)
+    public static var title: Font { .system(.title2, weight: .semibold) }
     /// 小节标题。
-    public static let sectionTitle = Font.system(size: 17, weight: .semibold)
+    public static var sectionTitle: Font { .system(.headline, weight: .semibold) }
     /// 正文。
-    public static let body = Font.system(size: 17, weight: .regular)
+    public static var body: Font { .system(.body) }
     /// 次要说明。
-    public static let footnote = Font.system(size: 13, weight: .regular)
+    public static var footnote: Font { .system(.footnote) }
     /// 印章/标签。
-    public static let label = Font.system(size: 12, weight: .medium)
+    public static var label: Font { .system(.caption, weight: .medium) }
 }
 
 // MARK: - 外观
@@ -82,6 +87,7 @@ public struct SurfacePalette: Sendable {
     public let card: Color
     public let ink: Color
     public let soft: Color
+    public let seal: Color
 
     public init(colorScheme: ColorScheme) {
         switch colorScheme {
@@ -90,11 +96,13 @@ public struct SurfacePalette: Sendable {
             card = Palette.cardCave
             ink = Palette.chalk
             soft = Palette.chalkSoft
+            seal = Palette.sealDark
         default:
             background = Palette.paper
             card = Palette.cardPaper
             ink = Palette.ink
             soft = Palette.inkSoft
+            seal = Palette.sealLight
         }
     }
 

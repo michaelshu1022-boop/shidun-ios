@@ -26,7 +26,6 @@ final class TodayModel {
     var readVisits: Int = 0
     var mood: AliyiMood = .calm
     var errorText: String?
-    var revision: Int = 0
 
     func refresh(using context: ModelContext) {
         let repo = WisdomRepository(context: context)
@@ -34,7 +33,6 @@ final class TodayModel {
         readDays = stats.days
         readVisits = stats.visits
         savedWisdomIDs = Self.shelfIDs(in: context)
-        revision += 1
     }
 
     static func shelfIDs(in context: ModelContext) -> Set<Int> {
@@ -44,14 +42,17 @@ final class TodayModel {
     }
 }
 
+@MainActor
 struct TodayScreen: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(PreferencesStore.self) private var preferences
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var model = TodayModel()
-    @State private var daily = DailyWisdom()
+    @State private var daily = DailyWisdom(calendar: .autoupdatingCurrent)
     @State private var todayRecord: WisdomRecord?
 
     // 阿砾
@@ -69,19 +70,41 @@ struct TodayScreen: View {
 
     private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
 
-    /// 预览（再翻 / 往日）或今天。
-    private var activeRecord: WisdomRecord {
-        model.preview?.record ?? todayRecord ?? WisdomRecord(wisdomID: 0, dayNumber: 0, day: Date())
-    }
-
     private var isPreviewing: Bool { model.preview != nil }
 
-    /// 当前这张卡是否已在石匣里（今日看记录，临时看查集合）。
+    private var fallbackTodayWisdom: Wisdom { daily.today() }
+
+    /// 当前展示的语录 ID（预览优先，否则今日记录，加载前用纯值兜底，避免在 body 里分配临时 @Model）。
+    private var activeWisdomID: Int {
+        if let preview = model.preview { return preview.wisdomID }
+        if let todayRecord { return todayRecord.wisdomID }
+        return fallbackTodayWisdom.id
+    }
+
+    private var activeWisdom: Wisdom {
+        WisdomLibrary.wisdom(id: activeWisdomID) ?? fallbackTodayWisdom
+    }
+
+    private var activeDate: Date {
+        if let preview = model.preview { return preview.day }
+        if let todayRecord { return todayRecord.day }
+        return Date()
+    }
+
+    /// 稳定的卡片文本标识，避免在默认今日状态下每次重绘生成新 UUID 引起闪烁与焦点丢失。
+    private var activeStatementIdentity: String {
+        if let preview = model.preview {
+            return "preview-\(preview.id.uuidString)"
+        }
+        return "today-\(todayRecord?.dayNumber ?? daily.dayNumber(of: Date()))-\(activeWisdomID)"
+    }
+
+    /// 当前这张卡是否已在石匣里（以石匣集合 + 记录状态保持一致）。
     private var isFavoriteOnActive: Bool {
         if model.preview != nil {
-            return model.savedWisdomIDs.contains(activeRecord.wisdomID)
+            return model.savedWisdomIDs.contains(activeWisdomID)
         }
-        return todayRecord?.isFavorite ?? false
+        return (todayRecord?.isFavorite ?? false) || model.savedWisdomIDs.contains(activeWisdomID)
     }
 
     var body: some View {
@@ -91,23 +114,64 @@ struct TodayScreen: View {
             ScrollView {
                 VStack(spacing: Metrics.sectionGap) {
                     header
+                    if let errorText = model.errorText {
+                        errorBanner(errorText)
+                    }
                     if isPreviewing { previewBanner }
                     stoneCard
                     if !isPreviewing { noteSection }
                     footrow
                 }
                 .padding(.horizontal, Metrics.pagePadding)
-                .padding(.top, 24)
-                .padding(.bottom, 48)
+                .padding(.top, 16)
+                .padding(.bottom, 32)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { commitNote() }
+                    .font(TypeStyle.label)
+                    .foregroundStyle(palette.seal)
             }
         }
-        .task(priority: .userInitiated) { openToday() }
+        .task(priority: .userInitiated) {
+            refreshTodayIfNeeded()
+        }
+        .onDisappear {
+            bubbleTask?.cancel()
+            bubbleTask = nil
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                refreshTodayIfNeeded()
+            }
+        }
         .onChange(of: todayRecord?.noteText) { _, newValue in
             if !isEditingNote { noteDraft = newValue ?? "" }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            refreshTodayIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            refreshTodayIfNeeded()
         }
         .onReceive(NotificationCenter.default.publisher(for: .pastDayChosen)) { note in
             guard let date = note.object as? Date else { return }
             showPast(date: date)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .shelfNeedsReload)) { _ in
+            model.refresh(using: modelContext)
+            if let todayRecord {
+                if !isEditingNote {
+                    noteDraft = todayRecord.noteText
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .jumpToToday)) { _ in
+            goBackToToday()
+            refreshTodayIfNeeded()
         }
         .sheet(isPresented: $showPastSheet) {
             PastDaysSheet()
@@ -119,22 +183,13 @@ struct TodayScreen: View {
 
     private var header: some View {
         VStack(spacing: Metrics.itemGap) {
-            ZStack(alignment: .bottom) {
-                Aliyi(
-                    size: 92,
-                    mood: model.mood,
-                    lineColor: palette.ink,
-                    bodyColor: Palette.stone.opacity(colorScheme == .dark ? 0.30 : 0.22)
-                )
-                .contentShape(Rectangle())
-                .onTapGesture { pokeAliyi() }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint("轻点阿砾")
-
+            // 气泡参与正常垂直布局，避免在窄屏或大字号下被 ScrollView 顶部裁切。
+            ZStack {
                 if let bubble {
                     Text(bubble)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(TypeStyle.footnote.weight(.medium))
                         .foregroundStyle(palette.ink)
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(
@@ -146,15 +201,37 @@ struct TodayScreen: View {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .strokeBorder(palette.hairline, lineWidth: 1)
                         )
-                        .offset(y: -92)
-                        .transition(.scale(scale: 0.9, anchor: .bottom).combined(with: .opacity))
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .scale(scale: 0.9, anchor: .bottom).combined(with: .opacity)
+                        )
                         .accessibilityLabel("阿砾说：\(bubble)")
                 }
             }
-            .frame(height: 104)
-            .sensoryFeedback(.impact(weight: .soft), trigger: nudge)
+            .frame(minHeight: 34)
 
-            Text(DateLabels.dayWithWeekday(activeRecord.dayNumber == 0 ? Date() : activeRecord.day))
+            Button {
+                pokeAliyi()
+            } label: {
+                Aliyi(
+                    size: 92,
+                    mood: model.mood,
+                    lineColor: palette.ink,
+                    bodyColor: Palette.stone.opacity(colorScheme == .dark ? 0.30 : 0.22),
+                    blinkTrigger: nudge
+                )
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("阿砾，\(model.mood.spokenName)")
+            .accessibilityHint("轻点阿砾，听它说一句")
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: nudge) { _, _ in
+                preferences.hapticsEnabled
+            }
+
+            Text(DateLabels.dayWithWeekday(activeDate))
                 .font(TypeStyle.footnote)
                 .foregroundStyle(palette.soft)
                 .monospacedDigit()
@@ -164,35 +241,65 @@ struct TodayScreen: View {
     private func pokeAliyi() {
         nudge += 1
         let line = AliyiVoice.nextLine(after: bubble)
-        withAnimation(.spring(duration: 0.28, bounce: 0.35)) { bubble = line }
+        if reduceMotion {
+            bubble = line
+        } else {
+            withAnimation(.spring(duration: 0.28, bounce: 0.35)) { bubble = line }
+        }
         if !isPreviewing { model.mood = .giggle }
+        AccessibilityNotification.Announcement("阿砾说：\(line)").post()
         bubbleTask?.cancel()
         bubbleTask = Task { @MainActor in
             guard !Task.isCancelled else { return }
             try? await Task.sleep(for: .seconds(3.2))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) { bubble = nil }
+            if reduceMotion {
+                bubble = nil
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) { bubble = nil }
+            }
             if !isPreviewing { model.mood = .calm }
         }
     }
 
-    // MARK: - 预览横幅
+    // MARK: - 提示与预览横幅
 
-    private var previewBanner: some View {
+    private func errorBanner(_ message: String) -> some View {
         HStack(spacing: 8) {
-            Text(model.preview?.bannerText ?? "")
-                .font(TypeStyle.label)
-                .foregroundStyle(Palette.seal)
+            Text(message)
+                .font(TypeStyle.footnote)
+                .foregroundStyle(palette.ink)
             Spacer()
-            Button("回到今天") { goBackToToday() }
+            Button("知道了") { model.errorText = nil }
                 .font(TypeStyle.label)
-                .foregroundStyle(palette.soft)
+                .foregroundStyle(palette.seal)
+                .frame(minWidth: 44, minHeight: 36)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Palette.seal.opacity(0.08))
+                .fill(palette.seal.opacity(0.10))
+        )
+    }
+
+    private var previewBanner: some View {
+        HStack(spacing: 8) {
+            Text(model.preview?.bannerText ?? "")
+                .font(TypeStyle.label)
+                .foregroundStyle(palette.seal)
+            Spacer()
+            Button("回到今天") { goBackToToday() }
+                .font(TypeStyle.label)
+                .foregroundStyle(palette.soft)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(palette.seal.opacity(0.08))
         )
     }
 
@@ -200,23 +307,25 @@ struct TodayScreen: View {
 
     private var stoneCard: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(activeRecord.displayText)
+            Text(activeWisdom.text)
                 .font(statementFont)
                 .foregroundStyle(palette.ink)
                 .lineSpacing(8)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-                .id(model.preview?.id ?? UUID())
+                .id(activeStatementIdentity)
 
             Text(model.preview?.footnote ?? "今天的这一块，只属于今天。")
                 .font(TypeStyle.footnote)
                 .foregroundStyle(palette.soft)
 
-            Divider().overlay(palette.hairline)
+            Rectangle()
+                .fill(palette.hairline)
+                .frame(height: 1)
 
             HStack(spacing: Metrics.itemGap) {
-                ThemeChip(title: activeRecord.wisdom?.theme.title ?? " ", palette: palette)
+                ThemeChip(title: activeWisdom.theme.title, palette: palette)
                 Spacer()
                 favoriteButton
             }
@@ -233,17 +342,22 @@ struct TodayScreen: View {
     }
 
     private var statementFont: Font {
-        activeRecord.displayText.count <= 22 ? TypeStyle.statement : TypeStyle.statementCompact
+        activeWisdom.text.count <= 22 ? TypeStyle.statement : TypeStyle.statementCompact
     }
 
     private var favoriteButton: some View {
         Button {
             toggleFavoriteOnActive()
         } label: {
-            Label(isFavoriteOnActive ? "已收进石匣" : "收进石匣",
-                  systemImage: isFavoriteOnActive ? "seal.fill" : "seal")
-                .font(TypeStyle.label)
-                .foregroundStyle(isFavoriteOnActive ? Palette.seal : palette.soft)
+            Label(
+                isFavoriteOnActive ? "已收进石匣" : "收进石匣",
+                systemImage: isFavoriteOnActive ? "seal.fill" : "seal"
+            )
+            .font(TypeStyle.label)
+            .foregroundStyle(isFavoriteOnActive ? palette.seal : palette.soft)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(isFavoriteOnActive ? "已收进石匣，轻点取消" : "收进石匣")
@@ -251,17 +365,23 @@ struct TodayScreen: View {
 
     private func toggleFavoriteOnActive() {
         let repo = WisdomRepository(context: modelContext, daily: daily)
-        if model.preview != nil {
-            let id = activeRecord.wisdomID
+        if let preview = model.preview {
+            let id = preview.wisdomID
             if model.savedWisdomIDs.contains(id) {
                 repo.removeFromShelf(wisdomID: id)
             } else {
-                repo.addToShelf(wisdomID: id)
+                let caption = preview.dayNumber.flatMap { repo.record(forDay: $0)?.noteText } ?? ""
+                repo.addToShelf(wisdomID: id, caption: caption, savedOnDay: preview.day)
             }
         } else if let todayRecord {
-            withAnimation(.snappy(duration: 0.2)) { repo.toggleFavorite(record: todayRecord) }
+            if reduceMotion {
+                repo.toggleFavorite(record: todayRecord)
+            } else {
+                withAnimation(.snappy(duration: 0.2)) { repo.toggleFavorite(record: todayRecord) }
+            }
         }
         model.refresh(using: modelContext)
+        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
         if preferences.hapticsEnabled {
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         }
@@ -279,11 +399,15 @@ struct TodayScreen: View {
                 if isEditingNote {
                     Button("完成") { commitNote() }
                         .font(TypeStyle.label)
-                        .foregroundStyle(Palette.seal)
+                        .foregroundStyle(palette.seal)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
                 } else {
-                    Button("写一句") { beginEditingNote() }
+                    Button(displayNote.isEmpty ? "写一句" : "改一改") { beginEditingNote() }
                         .font(TypeStyle.label)
                         .foregroundStyle(palette.soft)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
                 }
             }
 
@@ -302,13 +426,13 @@ struct TodayScreen: View {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .strokeBorder(palette.hairline, lineWidth: 1)
                     )
-                    .onSubmit { commitNote() }
             } else {
                 Button { beginEditingNote() } label: {
                     Text(displayNote.isEmpty ? "今天想给自己的这句话留点什么？" : displayNote)
                         .font(TypeStyle.body)
-                        .foregroundStyle(displayNote.isEmpty ? palette.soft.opacity(0.75) : palette.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(displayNote.isEmpty ? palette.soft : palette.ink)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .padding(14)
                         .background(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -330,15 +454,28 @@ struct TodayScreen: View {
 
     private func beginEditingNote() {
         noteDraft = todayRecord?.noteText ?? ""
-        withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = true }
+        if reduceMotion {
+            isEditingNote = true
+        } else {
+            withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = true }
+        }
         noteFocused = true
     }
 
     private func commitNote() {
-        guard let todayRecord else { return }
+        guard let todayRecord else {
+            isEditingNote = false
+            noteFocused = false
+            return
+        }
         let trimmed = noteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         WisdomRepository(context: modelContext, daily: daily).setNote(trimmed, on: todayRecord)
-        withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = false }
+        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
+        if reduceMotion {
+            isEditingNote = false
+        } else {
+            withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = false }
+        }
         noteFocused = false
     }
 
@@ -353,8 +490,7 @@ struct TodayScreen: View {
                     Label("再翻一句", systemImage: "arrow.triangle.2.circlepath")
                         .font(TypeStyle.label)
                         .foregroundStyle(palette.ink)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .fill(palette.card)
@@ -367,13 +503,13 @@ struct TodayScreen: View {
                 .buttonStyle(.plain)
 
                 Button {
+                    if isEditingNote { commitNote() }
                     showPastSheet = true
                 } label: {
                     Label("回看往日", systemImage: "clock.arrow.circlepath")
                         .font(TypeStyle.label)
                         .foregroundStyle(palette.ink)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .fill(palette.card)
@@ -395,64 +531,90 @@ struct TodayScreen: View {
 
     // MARK: - 动作
 
-    private func openToday() {
-        guard todayRecord == nil else { return }
+    /// 首次打开或跨午夜切回前台时刷新今日卡片，只在真正新打开或跨天时记一次阅读流水。
+    private func refreshTodayIfNeeded() {
+        let now = Date()
+        let currentDayNumber = daily.dayNumber(of: now)
+        guard todayRecord?.dayNumber != currentDayNumber else {
+            model.refresh(using: modelContext)
+            return
+        }
+
+        if isEditingNote { commitNote() }
         let repository = WisdomRepository(context: modelContext, daily: daily)
-        let record = repository.openToday()
+        let record = repository.openToday(now: now)
         todayRecord = record
         noteDraft = record.noteText
-        repository.logReading(record: record)
+        model.preview = nil
+        model.mood = .calm
+        repository.logReading(record: record, startedAt: now)
         model.refresh(using: modelContext)
+        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
     }
 
     /// 「再翻一句」：随机看另一条作为临时预览，不动今天的副本。
     private func flipOne() {
-        let currentID = activeRecord.wisdomID
-        let pool = WisdomLibrary.all.filter { $0.id != currentID && $0.id != daily.today().id }
+        if isEditingNote { commitNote() }
+        let currentID = activeWisdomID
+        let todayID = todayRecord?.wisdomID ?? daily.today().id
+        let pool = WisdomLibrary.all.filter { $0.id != currentID && $0.id != todayID }
         guard let pick = pool.randomElement() else { return }
-        withAnimation(.easeInOut(duration: 0.18)) {
+        let update = {
             model.preview = PreviewStone(
-                record: WisdomRecord(wisdomID: pick.id, dayNumber: -1, day: Date()),
+                wisdomID: pick.id,
+                day: Date(),
+                dayNumber: nil,
                 kind: .flipped,
                 footnote: "随手翻到的另一块，不是今天的那一块。"
             )
             model.mood = .thinking
         }
-        isEditingNote = false
+        if reduceMotion {
+            update()
+        } else {
+            withAnimation(.easeInOut(duration: 0.18)) { update() }
+        }
     }
 
     /// 从「回看往日」里选了一天：读它（没有记录就现场落一份），作为临时预览。
     private func showPast(date: Date) {
+        if isEditingNote { commitNote() }
         let repo = WisdomRepository(context: modelContext, daily: daily)
-        let day = Calendar.current.startOfDay(for: date)
-        let record: WisdomRecord
-        if let existing = repo.record(forDay: repo.daily.dayNumber(of: day)) {
-            existing.readCount += 1
-            existing.lastSeenAt = Date()
-            record = existing
-        } else {
-            let fresh = WisdomRecord(
-                wisdomID: repo.daily.wisdom(on: day).id,
-                dayNumber: repo.daily.dayNumber(of: day),
-                day: day
-            )
-            modelContext.insert(fresh)
-            record = fresh
-        }
+        let record = repo.openPast(date: date)
         repo.logReading(record: record)
-        do { try modelContext.save() } catch { model.errorText = "没记下这一天，稍后再试。" }
+        if !repo.save() {
+            model.errorText = "没记下这一天，稍后再试。"
+        } else {
+            model.errorText = nil
+        }
         model.refresh(using: modelContext)
-        withAnimation(.easeInOut(duration: 0.18)) {
-            model.preview = PreviewStone(record: record, kind: .past,
-                                         footnote: "这一天，原来是这样的一句话。")
+        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
+        let update = {
+            model.preview = PreviewStone(
+                wisdomID: record.wisdomID,
+                day: record.day,
+                dayNumber: record.dayNumber,
+                kind: .past,
+                footnote: "这一天，原来是这样的一句话。"
+            )
             model.mood = .calm
+        }
+        if reduceMotion {
+            update()
+        } else {
+            withAnimation(.easeInOut(duration: 0.18)) { update() }
         }
     }
 
     private func goBackToToday() {
-        withAnimation(.easeInOut(duration: 0.18)) {
+        let update = {
             model.preview = nil
             model.mood = .calm
+        }
+        if reduceMotion {
+            update()
+        } else {
+            withAnimation(.easeInOut(duration: 0.18)) { update() }
         }
         model.refresh(using: modelContext)
     }
@@ -460,21 +622,23 @@ struct TodayScreen: View {
 
 // MARK: - 临时预览的那块石头
 
-struct PreviewStone: Identifiable {
-    enum Kind {
+struct PreviewStone: Identifiable, Sendable {
+    enum Kind: Sendable {
         case flipped
         case past
     }
 
     let id = UUID()
-    let record: WisdomRecord
+    let wisdomID: Int
+    let day: Date
+    let dayNumber: Int?
     let kind: Kind
     let footnote: String
 
     var bannerText: String {
         switch kind {
         case .flipped: return "随手一翻"
-        case .past: return "往日 · \(DateLabels.day(record.day))"
+        case .past: return "往日 · \(DateLabels.day(day))"
         }
     }
 }
@@ -492,28 +656,33 @@ struct ThemeChip: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(Capsule().fill(palette.chipFill))
+            .accessibilityLabel("分类：\(title)")
     }
 }
 
 // MARK: - 回看往日
 
 /// 最近 30 天里挑一天打开。只列「今天及之前」，不提前看未来。
+@MainActor
 struct PastDaysSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var records: [WisdomRecord] = []
+    @State private var recordsByDayNumber: [Int: WisdomRecord] = [:]
+    @State private var savedWisdomIDs: Set<Int> = []
+    @State private var daily = DailyWisdom(calendar: .autoupdatingCurrent)
 
     private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
 
-    private var days: [(day: Date, record: WisdomRecord?)] {
-        let calendar = Calendar.current
+    private var days: [(day: Date, dayNumber: Int, record: WisdomRecord?)] {
+        let calendar = daily.calendar
         let today = calendar.startOfDay(for: Date())
         return (1...30).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            return (date, recordOn(date))
+            let dayNum = daily.dayNumber(of: date)
+            return (date, dayNum, recordsByDayNumber[dayNum])
         }
     }
 
@@ -523,7 +692,7 @@ struct PastDaysSheet: View {
                 palette.background.ignoresSafeArea()
                 ScrollView {
                     LazyVStack(spacing: 10) {
-                        ForEach(days, id: \.day) { item in
+                        ForEach(days, id: \.dayNumber) { item in
                             pastRow(item.day, record: item.record)
                         }
                     }
@@ -536,7 +705,7 @@ struct PastDaysSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("关上") { dismiss() }
-                        .foregroundStyle(Palette.seal)
+                        .foregroundStyle(palette.seal)
                 }
             }
         }
@@ -544,7 +713,13 @@ struct PastDaysSheet: View {
     }
 
     private func pastRow(_ date: Date, record: WisdomRecord?) -> some View {
-        let wisdom = record?.wisdom ?? DailyWisdom().wisdom(on: date)
+        let wisdom = record?.wisdom ?? daily.wisdom(on: date)
+        let isFavorited = (record?.isFavorite == true) || savedWisdomIDs.contains(wisdom.id)
+        let statusLabel = [
+            record != nil ? "已读" : nil,
+            isFavorited ? "已收进石匣" : nil
+        ].compactMap { $0 }.joined(separator: "，")
+
         return Button {
             NotificationCenter.default.post(name: .pastDayChosen, object: date)
             dismiss()
@@ -554,19 +729,22 @@ struct PastDaysSheet: View {
                     Text(DateLabels.day(date))
                         .font(TypeStyle.label)
                         .foregroundStyle(palette.soft)
+                        .monospacedDigit()
                     Spacer()
                     if record != nil {
                         Image(systemName: "eye")
-                            .font(.system(size: 11))
+                            .font(.caption2)
                             .foregroundStyle(palette.soft)
+                            .accessibilityHidden(true)
                     }
-                    if record?.isFavorite == true {
+                    if isFavorited {
                         Image(systemName: "seal.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Palette.seal)
+                            .font(.caption2)
+                            .foregroundStyle(palette.seal)
+                            .accessibilityHidden(true)
                     }
                 }
-                Text(wisdom?.text ?? Wisdom.placeholder.text)
+                Text(wisdom.text)
                     .font(TypeStyle.body)
                     .foregroundStyle(palette.ink)
                     .lineLimit(2)
@@ -584,19 +762,23 @@ struct PastDaysSheet: View {
             )
         }
         .buttonStyle(.plain)
-    }
-
-    private func recordOn(_ date: Date) -> WisdomRecord? {
-        let day = Calendar.current.startOfDay(for: date)
-        return records.first { Calendar.current.isDate($0.day, inSameDayAs: day) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            statusLabel.isEmpty
+                ? "\(DateLabels.day(date))，\(wisdom.text)"
+                : "\(DateLabels.day(date))，\(statusLabel)，\(wisdom.text)"
+        )
     }
 
     private func loadRecords() {
-        let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        let calendar = daily.calendar
+        let cutoff = calendar.date(byAdding: .day, value: -31, to: calendar.startOfDay(for: Date())) ?? Date()
         let descriptor = FetchDescriptor<WisdomRecord>(
             predicate: #Predicate { $0.day >= cutoff }
         )
-        records = (try? modelContext.fetch(descriptor)) ?? []
+        let fetched = (try? modelContext.fetch(descriptor)) ?? []
+        recordsByDayNumber = Dictionary(uniqueKeysWithValues: fetched.map { ($0.dayNumber, $0) })
+        savedWisdomIDs = TodayModel.shelfIDs(in: modelContext)
     }
 }
 

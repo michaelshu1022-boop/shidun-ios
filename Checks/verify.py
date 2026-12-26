@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-小石记 · 节点 1 的离线自检（不需要 Swift/Xcode，纯 Python 标准库）。
+小石记 · 离线自检（不需要 Swift/Xcode，纯 Python 标准库）。
 
 做四件事：
   1. 数一数语录库里到底有多少条，检查每条的长度/空行/重复/分类是否合法；
   2. 用 Python 原样复算 Swift 里的每日映射算法（Sources/Shared/Content/DailyWisdom.swift），
-     检查它承诺的三条硬约束：确定性、整轮不重复、相邻两天不同；
-  3. 校验工程里的 JSON（Assets、隐私清单）与 XML plist（Info.plist、entitlements）能不能解析；
-  4. 粗查 Swift 源文件的括号/引号是否配平（只是语法体检，不是编译）。
+     检查它承诺的三条硬约束：确定性、整轮全排列不重复、跨轮边界相邻两天不同；
+  3. 校验工程里的 JSON（Assets）、XML plist（Info.plist、entitlements、PrivacyInfo.xcprivacy）与 pbxproj；
+  4. 粗查 Swift 源文件的括号/引号是否配平与基础 import 检查。
 
-用法：  cd app && python3 Checks/verify.py
+用法：  python3 Checks/verify.py
 """
 
 from __future__ import annotations
 
+import datetime
 import json
 import math
 import plistlib
@@ -87,6 +88,15 @@ K2 = 0xBF58_476D_1CE4_E5B9
 K3 = 0x94D0_49BB_1331_11EB
 
 
+def days_from_civil(year: int, month: int, day: int) -> int:
+    y = year - (1 if month <= 2 else 0)
+    era = (y if y >= 0 else y - 399) // 400
+    yoe = y - era * 400
+    doy = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146_097 + doe - 719_468
+
+
 def mix(value: int) -> int:
     z = (value + K1) & M64
     z = ((z ^ (z >> 30)) * K2) & M64
@@ -113,79 +123,131 @@ def offset(round_: int, n: int) -> int:
     return positive_modulo(mix((round_ * 31 + OFFSET_SEED) & M64) % n, n)
 
 
-def unchecked(day: int, n: int) -> int:
-    round_ = day // n          # Python 的 // 就是向下取整，对应 Swift 里的 floorDiv
-    slot = day % n
-    return (step(round_, n) * slot + offset(round_, n)) % n
+def effective_offset(round_: int, a: int, n: int) -> int:
+    b = offset(round_, n)
+    if positive_modulo(round_, 2) != 1:
+        return b
+    prev_a = step(round_ - 1, n)
+    prev_b = offset(round_ - 1, n)
+    prev_last = positive_modulo(prev_a * (n - 1) + prev_b, n)
+    next_first = offset(round_ + 1, n)
+    for _ in range(2):
+        first = b
+        last = positive_modulo(a * (n - 1) + b, n)
+        if first != prev_last and last != next_first:
+            break
+        b = (b + 1) % n
+    return b
 
 
 def raw_index(day: int, n: int) -> int:
     if n <= 1:
         return 0
-    round_ = day // n
+    if n == 2:
+        return positive_modulo(day, 2)
+    round_ = day // n          # Python 的 // 向下取整，对应 Swift 里的 floorDiv
     slot = day % n
-    idx = (step(round_, n) * slot + offset(round_, n)) % n
-    if slot == 0:
-        yesterday = unchecked(day - 1, n)
-        return (idx + 1) % n if idx == yesterday else idx
-    return idx
+    a = step(round_, n)
+    b = effective_offset(round_, a, n)
+    return (a * slot + b) % n
 
 
 def check_mapping(n: int) -> None:
-    start, span = 20000, 8000
+    # 0. 验证公历序日算法
+    epoch = datetime.date(1970, 1, 1)
+    sample_dates = [
+        datetime.date(1969, 12, 31),
+        datetime.date(1970, 1, 1),
+        datetime.date(2000, 2, 29),
+        datetime.date(2026, 1, 1),
+        datetime.date(2026, 12, 26),
+        datetime.date(2099, 12, 31),
+    ]
+    civil_ok = all(days_from_civil(d.year, d.month, d.day) == (d - epoch).days for d in sample_dates)
+    check(civil_ok, "公历序日算法与标准日历一致（含闰年与 1970 前）", "公历序日算法有误")
+
+    # 测试 600 个整轮（67200 天，覆盖之前暴露冲突的第 50/135/157/441 轮及负日期）
+    start = -5 * n
+    span = 600 * n
     seq = [raw_index(d, n) for d in range(start, start + span)]
 
     # ① 范围 & 确定性
     check(all(0 <= i < n for i in seq), "编号都在 0..<n", "编号越界")
-    check([raw_index(d, n) for d in range(start, start + 400)] == seq[:400], "同一输入永远同一输出（确定性）", "确定性失败")
+    check([raw_index(d, n) for d in range(20000, 20400)] == [raw_index(d, n) for d in range(20000, 20400)], "同一输入永远同一输出（确定性）", "确定性失败")
 
     # ② 相邻两天不同
     adj = sum(1 for i in range(len(seq) - 1) if seq[i] == seq[i + 1])
-    check(adj == 0, f"连续 {span} 天无相邻重复", f"出现 {adj} 处相邻重复")
+    check(adj == 0, f"连续 {span} 天（含 600 个跨轮边界）无相邻重复", f"出现 {adj} 处相邻重复")
 
-    # ③ 每个整轮（以 n 对齐）都是全排列
-    aligned_start = start - (start % n)
-    rounds = range(aligned_start, start + span - n + 1, n)
+    # ③ 每个整轮（以 n 对齐）都是严格全排列
     bad = 0
-    for base in rounds:
-        window = [raw_index(d, n) for d in range(base, base + n)]
+    for r in range(0, span, n):
+        window = seq[r : r + n]
         if sorted(window) != list(range(n)):
             bad += 1
-    check(bad == 0, f"{len(list(rounds))} 个整轮全部恰好出现一次（全排列）", f"{bad} 个整轮不是全排列")
+    check(bad == 0, f"{span // n} 个整轮全部恰好出现一次（严格全排列）", f"{bad} 个整轮不是全排列")
 
-    # ④ 每条语录在一段长时间里出现频率均衡
+    # ④ 每条语录出现频率均衡
     counts = Counter(seq)
     spread = max(counts.values()) - min(counts.values())
     check(len(counts) == n, f"全部 {n} 条都会出现", f"只出现 {len(counts)}/{n} 条")
-    check(spread <= max(2, span // n // 4), f"出现次数差 {spread}（均衡）", f"出现次数差达 {spread}（不均衡）")
+    check(spread == 0, f"600 轮出现次数完全均衡（差值 {spread}）", f"出现次数差达 {spread}（不均衡）")
 
     # ⑤ 报告样例日
-    notes.append(f"  info 2026-01-01（第 20454 天）→ 第 {raw_index(20454, n)} 条")
-    notes.append(f"  info 2026-01-02（第 20455 天）→ 第 {raw_index(20455, n)} 条")
+    d1 = days_from_civil(2026, 1, 1)
+    d2 = days_from_civil(2026, 1, 2)
+    notes.append(f"  info 2026-01-01（第 {d1} 天）→ 第 {raw_index(d1, n)} 条")
+    notes.append(f"  info 2026-01-02（第 {d2} 天）→ 第 {raw_index(d2, n)} 条")
 
 
 # ──────────────────────────────────────────────────────────────
-# 3. JSON / plist
+# 3. JSON / plist / PrivacyInfo
 # ──────────────────────────────────────────────────────────────
 
 def check_resources() -> None:
-    json_files = sorted(ROOT.rglob("Contents.json")) + sorted(ROOT.rglob("*.xcprivacy"))
+    json_files = sorted(ROOT.rglob("Contents.json"))
     json_errors: list[str] = []
     for path in json_files:
         try:
             json.loads(path.read_text(encoding="utf-8"))
         except Exception as exc:  # noqa: BLE001
             json_errors.append(f"{path.relative_to(ROOT)}: {exc}")
-    check(not json_errors, f"{len(json_files)} 个 JSON 文件均可解析", f"有 JSON 文件解析失败: {json_errors}")
+    check(not json_errors, f"{len(json_files)} 个 Asset JSON 文件均可解析", f"有 JSON 文件解析失败: {json_errors}")
 
-    plists = sorted(ROOT.glob("Resources/*.plist")) + sorted(ROOT.glob("Resources/*.entitlements"))
+    plists = (
+        sorted(ROOT.glob("Resources/*.plist"))
+        + sorted(ROOT.glob("Resources/*.entitlements"))
+        + sorted(ROOT.rglob("*.xcprivacy"))
+    )
     plist_errors: list[str] = []
     for path in plists:
         try:
             plistlib.loads(path.read_bytes())
         except Exception as exc:  # noqa: BLE001
             plist_errors.append(f"{path.relative_to(ROOT)}: {exc}")
-    check(not plist_errors, f"{len(plists)} 个 plist/entitlements 可解析", f"有 plist 解析失败: {plist_errors}")
+    check(not plist_errors, f"{len(plists)} 个 plist/entitlements/xcprivacy 均为合法 XML plist", f"有 plist 解析失败: {plist_errors}")
+
+    # 校验小组件 Info.plist 不含空的 NSExtensionPrincipalClass
+    widget_plist = plistlib.loads((ROOT / "Resources" / "XiaoShiJiWidget-Info.plist").read_bytes())
+    ext = widget_plist.get("NSExtension", {})
+    principal = ext.get("NSExtensionPrincipalClass")
+    check(
+        principal is None or bool(str(principal).strip()),
+        "XiaoShiJiWidget-Info.plist 无空 NSExtensionPrincipalClass",
+        "XiaoShiJiWidget-Info.plist 包含空的 NSExtensionPrincipalClass",
+    )
+
+    # 校验隐私清单包含 App Group UserDefaults 理由 1C8F.1
+    privacy = plistlib.loads((ROOT / "PrivacyInfo.xcprivacy").read_bytes())
+    ud_reasons = []
+    for item in privacy.get("NSPrivacyAccessedAPITypes", []):
+        if item.get("NSPrivacyAccessedAPIType") == "NSPrivacyAccessedAPICategoryUserDefaults":
+            ud_reasons = item.get("NSPrivacyAccessedAPITypeReasons", [])
+    check(
+        "CA92.1" in ud_reasons and "1C8F.1" in ud_reasons,
+        "PrivacyInfo.xcprivacy 包含 CA92.1 与 1C8F.1",
+        f"PrivacyInfo.xcprivacy 缺少 UserDefaults 理由: {ud_reasons}",
+    )
 
     # entitlements 里必须有 App Group，并且和 Swift 里的常量对得上
     ent = plistlib.loads((ROOT / "Resources" / "XiaoShiJi.entitlements").read_bytes())
@@ -200,17 +262,22 @@ def check_resources() -> None:
 # 4. Swift 源文件体检（配平括号/引号，不编译）
 # ──────────────────────────────────────────────────────────────
 
+_SWIFT_TOKEN_RE = re.compile(
+    r'/\*[\s\S]*?\*/'
+    r'|//[^\n]*'
+    r'|"""[\s\S]*?"""'
+    r'|"(?:[^"\\\n]|\\.)*"'
+)
+
+
 def strip_swift_noise(src: str) -> str:
-    src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
-    src = re.sub(r"//[^\n]*", "", src)
-    src = re.sub(r'"""[\s\S]*?"""', '""', src)
-    src = re.sub(r'#*"(?:[^"\\\n]|\\.)*"#*', '""', src)
-    return src
+    return _SWIFT_TOKEN_RE.sub(lambda m: '""' if m.group(0).startswith('"') else "", src)
 
 
 def check_swift() -> None:
     pairs = {")": "(", "]": "[", "}": "{"}
     files = sorted(ROOT.rglob("*.swift"))
+    swift_ok = True
     for path in files:
         src = strip_swift_noise(path.read_text(encoding="utf-8"))
         stack: list[str] = []
@@ -224,18 +291,21 @@ def check_swift() -> None:
                     break
                 stack.pop()
         if bad or stack:
-            failures.append(f"括号不配平: {path.relative_to(ROOT)}")
+            swift_ok = False
+            check(False, "", f"括号不配平: {path.relative_to(ROOT)}")
         # 基础关键字体检
         text = path.read_text(encoding="utf-8")
         if "import Foundation" not in text and "import SwiftUI" not in text and "import WidgetKit" not in text:
-            failures.append(f"没有 import: {path.relative_to(ROOT)}")
-    check(True, f"{len(files)} 个 Swift 文件括号配平", "有 Swift 文件括号不配平")
+            swift_ok = False
+            check(False, "", f"没有 import: {path.relative_to(ROOT)}")
+    if swift_ok:
+        check(True, f"{len(files)} 个 Swift 文件括号配平且 import 完整", "")
 
 
 # ──────────────────────────────────────────────────────────────
 
 def main() -> int:
-    print("小石记 · 节点 1 自检\n" + "=" * 46)
+    print("小石记 · 离线自检\n" + "=" * 46)
     print("[1] 语录库")
     entries = check_library()
     print("[2] 每日映射算法（n = %d）" % len(entries))

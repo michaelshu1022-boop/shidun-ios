@@ -9,17 +9,17 @@
 //
 
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 
-public struct DailyWisdomScheduler: Sendable {
+public struct DailyWisdomScheduler: @unchecked Sendable {
 
     public let center: UNUserNotificationCenter
     public let calendar: Calendar
 
-    /// 固定标识：每天只应有一条待发的提醒，重排时先删这组。
+    /// 固定标识：每天只应有一条待发的提醒，重排时按组替换或清除。
     public static let requestIdentifiers = (0..<7).map { "xiaoshiji.daily.\($0)" }
 
-    public init(center: UNUserNotificationCenter = .current(), calendar: Calendar = .current) {
+    public init(center: UNUserNotificationCenter = .current(), calendar: Calendar = .autoupdatingCurrent) {
         self.center = center
         self.calendar = calendar
     }
@@ -28,11 +28,8 @@ public struct DailyWisdomScheduler: Sendable {
 
     /// 当前授权状态（不弹窗）。
     public func authorizationStatus() async -> UNAuthorizationStatus {
-        await withCheckedContinuation { continuation in
-            center.getNotificationSettings { settings in
-                continuation.resume(returning: settings.authorizationStatus)
-            }
-        }
+        let settings = await center.notificationSettings()
+        return settings.authorizationStatus
     }
 
     /// 需要时向用户要授权；已经决定过就不再问。返回最终是否被允许。
@@ -45,11 +42,7 @@ public struct DailyWisdomScheduler: Sendable {
         case .denied:
             return false
         case .notDetermined:
-            return await withCheckedContinuation { continuation in
-                center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-                    continuation.resume(returning: granted)
-                }
-            }
+            return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
         @unknown default:
             return false
         }
@@ -57,12 +50,13 @@ public struct DailyWisdomScheduler: Sendable {
 
     // MARK: - 排程
 
-    /// 重排每日提醒：先清掉旧的，再按给定时间安排 7 条按星期的重复提醒。
-    /// 用「按星期重复」而不是单个日历触发器，是为了让用户改时间后立刻生效，
-    /// 并且不依赖 App 每天被打开一次。
+    /// 重排每日提醒：关闭时移除待发提醒；开启时用相同标识符原子替换 7 条按星期的重复提醒，
+    /// 避免异步 remove 与 add 并发竞态把刚排好的提醒误删。
     public func reschedule(enabled: Bool, hour: Int, minute: Int, body: String) async {
-        center.removePendingNotificationRequests(withIdentifiers: Self.requestIdentifiers)
-        guard enabled else { return }
+        guard enabled else {
+            center.removePendingNotificationRequests(withIdentifiers: Self.requestIdentifiers)
+            return
+        }
 
         let content = UNMutableNotificationContent()
         content.title = "新石头到了"
@@ -71,6 +65,7 @@ public struct DailyWisdomScheduler: Sendable {
         content.threadIdentifier = "xiaoshiji.daily"
 
         var components = DateComponents()
+        components.calendar = calendar
         components.hour = max(0, min(23, hour))
         components.minute = max(0, min(59, minute))
 
@@ -95,8 +90,8 @@ public struct DailyWisdomScheduler: Sendable {
     public func plannedFireDates(from now: Date = Date(), hour: Int, minute: Int, days: Int = 7) -> [Date] {
         var result: [Date] = []
         var components = calendar.dateComponents([.year, .month, .day], from: now)
-        components.hour = hour
-        components.minute = minute
+        components.hour = max(0, min(23, hour))
+        components.minute = max(0, min(59, minute))
         components.second = 0
         guard var cursor = calendar.date(from: components) else { return [] }
         if cursor < now {

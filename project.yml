@@ -2,10 +2,10 @@
 #
 # 在装有 Xcode 的 macOS 上生成工程：
 #   brew install xcodegen
-#   cd app && xcodegen generate && open XiaoShiJi.xcodeproj
+#   xcodegen generate && open XiaoShiJi.xcodeproj
 #
 # 目录约定：
-#   Sources/Shared           两个 Target 共用（数据模型、语录库、每日映射、通知、主题）
+#   Sources/Shared           主 App 与小组件按需共用的基础层（语录库、每日映射、偏好、主题等）
 #   Sources/XiaoShiJi        主 App 独有（入口、界面、吉祥物）
 #   Sources/XiaoShiJiWidget  桌面小组件独有
 #   Resources                两个 Target 共用（plist、entitlements、隐私清单、语言包）
@@ -80,7 +80,11 @@ targets:
     type: app-extension
     platform: iOS
     sources:
-      - path: Sources/Shared
+      - path: Sources/Shared/Content/Wisdom.swift
+      - path: Sources/Shared/Content/WisdomLibrary.swift
+      - path: Sources/Shared/Content/DailyWisdom.swift
+      - path: Sources/Shared/Data/Preferences.swift
+      - path: Sources/Shared/Support
       - path: Sources/XiaoShiJiWidget
       - path: Resources/WidgetAssets.xcassets
         buildPhase: resources
@@ -95,7 +99,9 @@ targets:
         INFOPLIST_FILE: Resources/XiaoShiJiWidget-Info.plist
         CODE_SIGN_ENTITLEMENTS: Resources/XiaoShiJi.entitlements
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        APPLICATION_EXTENSION_API_ONLY: YES
         TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
         ENABLE_PREVIEWS: YES

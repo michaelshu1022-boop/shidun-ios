@@ -74,7 +74,7 @@ public final class WisdomRecord {
         self.readCount = readCount
         self.noteText = noteText
         self.doodleData = doodleData
-        self.doodleUpdatedAt = nil
+        self.doodleUpdatedAt = doodleData == nil ? nil : lastSeenAt
         self.strokeCount = strokeCount
     }
 }
@@ -94,8 +94,9 @@ public extension WisdomRecord {
     }
 
     /// 是否留下了自己的东西（笔记或涂鸦）。
+    /// 用 strokeCount 判断涂鸦，避免触发 @Attribute(.externalStorage) 从磁盘加载二进制数据。
     var hasPersonalTouch: Bool {
-        !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || doodleData != nil
+        !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || strokeCount > 0
     }
 }
 
@@ -103,9 +104,13 @@ public extension WisdomRecord {
 
 public extension WisdomRecord {
 
-    /// 从 PKDrawing 写入涂鸦（App 内保存时调用）。
+    /// 从 PKDrawing 写入涂鸦（App 内保存时调用）；若画布已擦空则同步清除涂鸦数据。
     @MainActor
     func save(drawing: PKDrawing) {
+        guard !drawing.strokes.isEmpty else {
+            removeDoodle()
+            return
+        }
         doodleData = drawing.dataRepresentation()
         strokeCount = drawing.strokes.count
         doodleUpdatedAt = Date()
@@ -114,7 +119,7 @@ public extension WisdomRecord {
     /// 读回 PKDrawing；没有涂鸦或数据损坏时返回 nil（不崩）。
     @MainActor
     var drawing: PKDrawing? {
-        guard let doodleData else { return nil }
+        guard strokeCount > 0, let doodleData else { return nil }
         return try? PKDrawing(data: doodleData)
     }
 

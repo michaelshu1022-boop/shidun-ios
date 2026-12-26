@@ -11,10 +11,10 @@
 //   · cheer     鼓劲：眉毛上挑，嘴大张，头顶一道小劲气
 //   · sleepy    犯困：眼睛成短线，嘴一点，头顶飘一个小 z
 //
-//  微动画（全部克制，无弹跳弹簧）：
-//   · 呼吸：整体 1.0 ↔ 1.018 的极慢缩放，约 4 秒一次
+//  微动画（全部克制，遵循 Reduce Motion 与前后台生命周期）：
+//   · 呼吸：整体 1.0 ↔ 1.018 的极慢缩放，约 4.4 秒一个周期
 //   · 眨眼：每 3~6 秒随机眨一次，0.12 秒闭眼
-//   · 轻点：0.9 倍轻弹一下 + 冒出一个回应气泡（AlivyLines）
+//   · 轻点：0.92 倍轻弹一下 + 快速眨眼 + 冒出一个回应气泡（AliyiVoice）
 //
 
 import SwiftUI
@@ -44,6 +44,7 @@ public enum AliyiMood: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - 阿砾本体
 
+@MainActor
 public struct Aliyi: View {
 
     public var size: CGFloat
@@ -54,11 +55,15 @@ public struct Aliyi: View {
     public var showsStriations: Bool
     /// 是否需要微动画（列表里成排的小阿砾关掉，省电）。
     public var animated: Bool
+    /// 外部轻点计数：每次递增触发一次轻弹与眨眼。
+    public var blinkTrigger: Int
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var blinkCount = 0
-    @State private var blinkTimer: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isBlinking = false
     @State private var isBreathing = false
+    @State private var isBouncing = false
+    @State private var tapTask: Task<Void, Never>?
 
     public init(
         size: CGFloat = 96,
@@ -67,7 +72,8 @@ public struct Aliyi: View {
         faceColor: Color? = nil,
         bodyColor: Color = Palette.stone.opacity(0.22),
         showsStriations: Bool = true,
-        animated: Bool = true
+        animated: Bool = true,
+        blinkTrigger: Int = 0
     ) {
         self.size = size
         self.mood = mood
@@ -76,11 +82,17 @@ public struct Aliyi: View {
         self.bodyColor = bodyColor
         self.showsStriations = showsStriations
         self.animated = animated
+        self.blinkTrigger = blinkTrigger
+    }
+
+    /// 是否处于前台且允许微动画。
+    private var isLiving: Bool {
+        animated && !reduceMotion && scenePhase == .active
     }
 
     /// 眨眼：0 = 睁眼，1 = 闭眼。
     private var blinkFactor: Double {
-        blinkCount % 2 == 1 ? 1 : 0
+        isBlinking ? 1 : 0
     }
 
     public var body: some View {
@@ -88,24 +100,73 @@ public struct Aliyi: View {
             draw(context: &context, size: canvasSize, blink: blinkFactor)
         }
         .frame(width: size, height: size * 0.86)
-        .scaleEffect(y: isBreathing ? 1.018 : 1.0, anchor: .bottom)
-        .animation(.easeInOut(duration: 2.2), value: isBreathing)
-        .onAppear(perform: startLiving)
-        .onDisappear { blinkTimer?.cancel() }
+        .scaleEffect(
+            x: isBouncing ? 0.94 : 1.0,
+            y: isBouncing ? 0.90 : (isBreathing ? 1.018 : 1.0),
+            anchor: .bottom
+        )
+        .onAppear { syncBreathing() }
+        .onDisappear {
+            tapTask?.cancel()
+            tapTask = nil
+            isBlinking = false
+            isBouncing = false
+            isBreathing = false
+        }
+        .onChange(of: isLiving) { _, _ in
+            syncBreathing()
+        }
+        .task(id: isLiving) {
+            guard isLiving else {
+                isBlinking = false
+                return
+            }
+            while !Task.isCancelled {
+                let wait = Double.random(in: 3.0...6.0)
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { break }
+                isBlinking = true
+                try? await Task.sleep(for: .milliseconds(120))
+                isBlinking = false
+            }
+        }
+        .onChange(of: blinkTrigger) { _, _ in
+            triggerTapReaction()
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("阿砾，\(mood.spokenName)")
     }
 
     // MARK: 生命周期
 
-    private func startLiving() {
-        guard animated, !reduceMotion else { return }
-        if !isBreathing { isBreathing = true }
+    private func syncBreathing() {
+        if isLiving {
+            guard !isBreathing else { return }
+            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+                isBreathing = true
+            }
+        } else {
+            withAnimation(.easeOut(duration: 0.2)) {
+                isBreathing = false
+            }
+        }
     }
 
-    /// 点一下：让阿砾眨一下眼（轻弹与气泡由外层视图做，因为它要知道弹在哪、说什么）。
-    public func blinkOnce() {
-        blinkCount += 1
+    private func triggerTapReaction() {
+        guard animated else { return }
+        tapTask?.cancel()
+        tapTask = Task { @MainActor in
+            isBlinking = true
+            if !reduceMotion {
+                withAnimation(.easeOut(duration: 0.1)) { isBouncing = true }
+            }
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            isBlinking = false
+            if !reduceMotion {
+                withAnimation(.easeOut(duration: 0.18)) { isBouncing = false }
+            }
+        }
     }
 
     // MARK: 画
@@ -262,12 +323,12 @@ public struct Aliyi: View {
         c.fill(Path(ellipseIn: mouth), with: .color(faceColor.opacity(0.16)))
         c.stroke(Path(ellipseIn: mouth), with: .color(faceColor), style: StrokeStyle(lineWidth: lw * 0.8, lineCap: .round, lineJoin: .round))
 
-        // 头顶两道小劲气（短斜线）
+        // 头顶两道小劲气（短斜线，留出顶部余量避免小尺寸裁切）
         var sparks = Path()
-        sparks.move(to: CGPoint(x: w * 0.70, y: h * 0.13))
-        sparks.addLine(to: CGPoint(x: w * 0.77, y: h * 0.055))
-        sparks.move(to: CGPoint(x: w * 0.79, y: h * 0.155))
-        sparks.addLine(to: CGPoint(x: w * 0.90, y: h * 0.11))
+        sparks.move(to: CGPoint(x: w * 0.70, y: h * 0.145))
+        sparks.addLine(to: CGPoint(x: w * 0.77, y: h * 0.08))
+        sparks.move(to: CGPoint(x: w * 0.79, y: h * 0.165))
+        sparks.addLine(to: CGPoint(x: w * 0.90, y: h * 0.12))
         c.stroke(sparks, with: .color(Palette.seal.opacity(0.75)), style: StrokeStyle(lineWidth: lw * 0.75, lineCap: .round))
     }
 
@@ -292,10 +353,10 @@ public struct Aliyi: View {
         let mouth = CGRect(x: w * 0.495, y: h * 0.675, width: w * 0.055, height: h * 0.045)
         c.fill(Path(ellipseIn: mouth), with: .color(faceColor.opacity(0.75)))
 
-        // 头顶小 z 字（两个，一大一小）
+        // 头顶小 z 字（两个，一大一小，留出顶部余量避免小尺寸裁切）
         for (index, rect) in [
-            CGRect(x: w * 0.66, y: h * 0.045, width: w * 0.125, height: h * 0.10),
-            CGRect(x: w * 0.79, y: h * 0.015, width: w * 0.085, height: h * 0.07)
+            CGRect(x: w * 0.66, y: h * 0.065, width: w * 0.12, height: h * 0.095),
+            CGRect(x: w * 0.79, y: h * 0.04, width: w * 0.08, height: h * 0.065)
         ].enumerated() {
             var z = Path()
             z.move(to: CGPoint(x: rect.minX, y: rect.minY))
@@ -340,7 +401,7 @@ public struct Aliyi: View {
 
 // MARK: - 轻点阿砾时说的话
 
-/// 阿砾的五句口头禅：轻点一下随机说一句，不重复上一句。
+/// 阿砾的口头禅：轻点一下随机说一句，不重复上一句。
 public enum AliyiVoice {
 
     public static let lines: [String] = [

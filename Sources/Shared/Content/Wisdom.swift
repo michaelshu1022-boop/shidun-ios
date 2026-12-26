@@ -50,7 +50,7 @@ public struct Wisdom: Identifiable, Hashable, Codable, Sendable {
 
     /// 兜底用：语录库为空（不应发生）时也不让界面崩。
     public static let placeholder = Wisdom(
-        id: 0,
+        id: -1,
         text: "今天只捡一块小石头，捡完就够了。",
         theme: .action
     )

@@ -28,10 +28,12 @@ enum ShelfSegment: String, CaseIterable, Identifiable {
     }
 }
 
+@MainActor
 struct ShelfScreen: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var segment: ShelfSegment = .favorites
     @State private var query = ""
@@ -39,6 +41,11 @@ struct ShelfScreen: View {
 
     @State private var favorites: [ShelfEntry] = []
     @State private var history: [HistoryEntry] = []
+
+    // 缓存筛选与分组结果，避免在 body 每次渲染或每敲一个字时重复查库/重复过滤。
+    @State private var visibleFavorites: [ShelfEntry] = []
+    @State private var visibleHistory: [HistoryEntry] = []
+    @State private var groupedHistory: [HistoryGroup] = []
 
     private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
 
@@ -56,12 +63,13 @@ struct ShelfScreen: View {
                 }
                 .padding(.horizontal, Metrics.pagePadding)
                 .padding(.top, 24)
-                .padding(.bottom, 96) // 给底部导航留位置
+                .padding(.bottom, 32)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .task(id: segment) { reload() }
-        .onChange(of: query) { _, _ in reload() }
-        .onChange(of: themeFilter) { _, _ in reload() }
+        .task { reload() }
+        .onChange(of: query) { _, _ in recomputeVisible() }
+        .onChange(of: themeFilter) { _, _ in recomputeVisible() }
         .onReceive(NotificationCenter.default.publisher(for: .shelfNeedsReload)) { _ in reload() }
     }
 
@@ -86,19 +94,24 @@ struct ShelfScreen: View {
             ForEach(ShelfSegment.allCases) { item in
                 let selected = segment == item
                 Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { segment = item }
+                    if reduceMotion {
+                        segment = item
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.15)) { segment = item }
+                    }
                 } label: {
                     Text(item.title)
                         .font(TypeStyle.label)
                         .foregroundStyle(selected ? palette.card : palette.soft)
                         .padding(.horizontal, 18)
-                        .padding(.vertical, 8)
+                        .frame(minHeight: 40)
                         .background(
                             Capsule().fill(selected ? palette.ink : Color.clear)
                         )
                         .overlay(
                             Capsule().strokeBorder(palette.hairline, lineWidth: selected ? 0 : 1)
                         )
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -123,8 +136,9 @@ struct ShelfScreen: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 14))
+                .font(.footnote)
                 .foregroundStyle(palette.soft)
+                .accessibilityHidden(true)
             TextField("搜一句、搜分类、搜你那天的随感", text: $query)
                 .font(TypeStyle.body)
                 .foregroundStyle(palette.ink)
@@ -136,13 +150,16 @@ struct ShelfScreen: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(palette.soft)
+                        .frame(minWidth: 36, minHeight: 36)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("清空搜索")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.leading, 14)
+        .padding(.trailing, query.isEmpty ? 14 : 6)
+        .frame(minHeight: 46)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(palette.card)
@@ -175,18 +192,19 @@ struct ShelfScreen: View {
         Button(action: action) {
             Text(title)
                 .font(TypeStyle.label)
-                .foregroundStyle(selected ? Palette.seal : palette.soft)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .foregroundStyle(selected ? palette.seal : palette.soft)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
                 .background(
-                    Capsule().fill(selected ? Palette.seal.opacity(0.12) : palette.card)
+                    Capsule().fill(selected ? palette.seal.opacity(0.12) : palette.card)
                 )
                 .overlay(
                     Capsule().strokeBorder(
-                        selected ? Palette.seal.opacity(0.5) : palette.hairline,
+                        selected ? palette.seal.opacity(0.5) : palette.hairline,
                         lineWidth: 1
                     )
                 )
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -204,14 +222,6 @@ struct ShelfScreen: View {
         }
     }
 
-    private var visibleFavorites: [ShelfEntry] {
-        favorites.filter { passes(entry: $0) }
-    }
-
-    private var visibleHistory: [HistoryEntry] {
-        history.filter { passes(entry: $0) }
-    }
-
     @ViewBuilder
     private var favoritesList: some View {
         if visibleFavorites.isEmpty {
@@ -224,9 +234,13 @@ struct ShelfScreen: View {
         } else {
             LazyVStack(spacing: 10) {
                 ForEach(visibleFavorites) { entry in
-                    NavigationLink {
-                        StoneDetailView(kind: .shelf(entry.item))
-                    } label: {
+                    NavigationLink(
+                        value: StoneDetailRoute(
+                            wisdomID: entry.wisdomID,
+                            dayNumber: nil,
+                            displayDate: entry.savedOnDay
+                        )
+                    ) {
                         favoriteRow(entry)
                     }
                     .buttonStyle(.plain)
@@ -260,6 +274,7 @@ struct ShelfScreen: View {
                 Text("收于 \(DateLabels.day(entry.savedAt))")
                     .font(TypeStyle.label)
                     .foregroundStyle(palette.soft)
+                    .monospacedDigit()
             }
         }
         .padding(16)
@@ -284,22 +299,26 @@ struct ShelfScreen: View {
                     : "换个词，或者把分类改成「全部」再试试。"
             )
         } else {
-            LazyVStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(groupedHistory) { group in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(group.title)
-                            .font(TypeStyle.label)
-                            .foregroundStyle(palette.soft)
-                            .padding(.top, 4)
-
+                    Section {
                         ForEach(group.entries) { entry in
-                            NavigationLink {
-                                StoneDetailView(kind: .day(entry.record))
-                            } label: {
+                            NavigationLink(
+                                value: StoneDetailRoute(
+                                    wisdomID: entry.wisdomID,
+                                    dayNumber: entry.dayNumber,
+                                    displayDate: entry.day
+                                )
+                            ) {
                                 historyRow(entry)
                             }
                             .buttonStyle(.plain)
                         }
+                    } header: {
+                        Text(group.title)
+                            .font(TypeStyle.label)
+                            .foregroundStyle(palette.soft)
+                            .padding(.top, 8)
                     }
                 }
             }
@@ -310,31 +329,33 @@ struct ShelfScreen: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(spacing: 0) {
                 Circle()
-                    .fill(Palette.seal.opacity(0.85))
+                    .fill(palette.seal.opacity(0.85))
                     .frame(width: 7, height: 7)
                 Rectangle()
                     .fill(palette.hairline)
                     .frame(width: 1)
-                    .frame(minHeight: 28)
+                    .frame(maxHeight: .infinity)
             }
             .padding(.top, 6)
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Text(DateLabels.day(entry.record.day))
+                    Text(DateLabels.day(entry.day))
                         .font(TypeStyle.label)
                         .foregroundStyle(palette.soft)
                         .monospacedDigit()
-                    if entry.record.isFavorite {
+                    if entry.isFavorite {
                         Image(systemName: "seal.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Palette.seal)
+                            .font(.caption2)
+                            .foregroundStyle(palette.seal)
+                            .accessibilityLabel("已收藏")
                     }
                     Spacer()
                     if let last = entry.lastSeenAt {
                         Text(DateLabels.time(last))
                             .font(TypeStyle.label)
-                            .foregroundStyle(palette.soft.opacity(0.8))
+                            .foregroundStyle(palette.soft)
                             .monospacedDigit()
                     }
                 }
@@ -361,6 +382,7 @@ struct ShelfScreen: View {
                     .strokeBorder(palette.hairline, lineWidth: 1)
             )
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - 空状态
@@ -390,46 +412,46 @@ struct ShelfScreen: View {
 
     // MARK: - 数据
 
-    private func passes(entry: ShelfEntry) -> Bool {
-        if let theme = themeFilter, entry.theme != theme { return false }
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return true }
-        return entry.text.lowercased().contains(q)
-            || entry.caption.lowercased().contains(q)
-            || (entry.theme?.title.lowercased().contains(q) ?? false)
-    }
+    private func recomputeVisible() {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
 
-    private func passes(entry: HistoryEntry) -> Bool {
-        if let theme = themeFilter, entry.theme != theme { return false }
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return true }
-        return entry.text.lowercased().contains(q)
-            || entry.note.lowercased().contains(q)
-            || (entry.theme?.title.lowercased().contains(q) ?? false)
-    }
+        visibleFavorites = favorites.filter { entry in
+            if let theme = themeFilter, entry.theme != theme { return false }
+            guard !trimmedQuery.isEmpty else { return true }
+            return entry.text.localizedCaseInsensitiveContains(trimmedQuery)
+                || entry.caption.localizedCaseInsensitiveContains(trimmedQuery)
+                || (entry.theme?.title.localizedCaseInsensitiveContains(trimmedQuery) ?? false)
+        }
 
-    private var groupedHistory: [HistoryGroup] {
-        let calendar = Calendar.current
-        let sorted = visibleHistory.sorted { $0.record.day > $1.record.day }
+        visibleHistory = history.filter { entry in
+            if let theme = themeFilter, entry.theme != theme { return false }
+            guard !trimmedQuery.isEmpty else { return true }
+            return entry.text.localizedCaseInsensitiveContains(trimmedQuery)
+                || entry.note.localizedCaseInsensitiveContains(trimmedQuery)
+                || (entry.theme?.title.localizedCaseInsensitiveContains(trimmedQuery) ?? false)
+        }
+
+        // history 已按 day 倒序从 SQLite 取出，直接单趟按月分桶即可。
+        let now = Date()
         var order: [String] = []
         var buckets: [String: [HistoryEntry]] = [:]
-        for entry in sorted {
-            let key = DateLabels.monthSection(entry.record.day)
+        for entry in visibleHistory {
+            let key = DateLabels.monthSection(entry.day, now: now)
             if buckets[key] == nil {
                 buckets[key] = []
                 order.append(key)
             }
             buckets[key]?.append(entry)
         }
-        return order.map { HistoryGroup(title: $0, entries: buckets[$0] ?? []) }
+        groupedHistory = order.map { HistoryGroup(title: $0, entries: buckets[$0] ?? []) }
     }
 
     private func reload() {
-        let calendar = Calendar.current
         let favoritesDescriptor = FetchDescriptor<StoneShelfItem>(
             sortBy: [SortDescriptor(\StoneShelfItem.savedAt, order: .reverse)]
         )
         let items = (try? modelContext.fetch(favoritesDescriptor)) ?? []
+        let savedIDs = Set(items.map { $0.wisdomID })
         favorites = items.map { item in
             let wisdom = WisdomLibrary.wisdom(id: item.wisdomID)
             return ShelfEntry(
@@ -439,58 +461,66 @@ struct ShelfScreen: View {
                 theme: wisdom?.theme,
                 caption: item.caption,
                 savedAt: item.savedAt,
-                item: item
+                savedOnDay: item.savedOnDay
             )
         }
 
         let historyDescriptor = FetchDescriptor<WisdomRecord>(
+            predicate: #Predicate { $0.readCount > 0 },
             sortBy: [SortDescriptor(\WisdomRecord.day, order: .reverse)]
         )
-        let records = ((try? modelContext.fetch(historyDescriptor)) ?? []).filter { $0.readCount > 0 }
-        _ = calendar
+        let records = (try? modelContext.fetch(historyDescriptor)) ?? []
         history = records.map { record in
             let wisdom = WisdomLibrary.wisdom(id: record.wisdomID)
             return HistoryEntry(
                 id: record.dayNumber,
+                dayNumber: record.dayNumber,
+                wisdomID: record.wisdomID,
+                day: record.day,
                 text: wisdom?.text ?? record.displayText,
                 theme: wisdom?.theme,
                 note: record.noteText.trimmingCharacters(in: .whitespacesAndNewlines),
-                lastSeenAt: record.lastSeenAt,
-                record: record
+                isFavorite: record.isFavorite || savedIDs.contains(record.wisdomID),
+                lastSeenAt: record.lastSeenAt
             )
         }
+
+        recomputeVisible()
     }
 }
 
-// MARK: - 列表用的轻量数据
+// MARK: - 列表用的纯值数据（不持有活的 SwiftData @Model 引用）
 
-struct ShelfEntry: Identifiable {
+struct ShelfEntry: Identifiable, Sendable {
     let id: Int
     let wisdomID: Int
     let text: String
     let theme: WisdomTheme?
     let caption: String
     let savedAt: Date
-    let item: StoneShelfItem
+    let savedOnDay: Date
 }
 
-struct HistoryEntry: Identifiable {
+struct HistoryEntry: Identifiable, Sendable {
     let id: Int
+    let dayNumber: Int
+    let wisdomID: Int
+    let day: Date
     let text: String
     let theme: WisdomTheme?
     let note: String
+    let isFavorite: Bool
     let lastSeenAt: Date?
-    let record: WisdomRecord
 }
 
-struct HistoryGroup: Identifiable {
+struct HistoryGroup: Identifiable, Sendable {
     let title: String
     let entries: [HistoryEntry]
     var id: String { title }
 }
 
 extension Notification.Name {
-    /// 石匣需要重新读库时（详情页改了收藏状态）由详情页发出。
+    /// 石匣或今日页收藏/随感变更时发出，驱动两处同步刷新。
     static let shelfNeedsReload = Notification.Name("xiaoshiji.shelfNeedsReload")
 }
 

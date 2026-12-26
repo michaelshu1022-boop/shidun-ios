@@ -15,7 +15,6 @@
 		118B1BCACA0B5E5E69DA0519 /* AppGroup.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 02881A3E899EC54597497B06 /* AppGroup.swift */; };
 		2002CEF45E8FC1DFE3B5CEF3 /* DateLabels.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 682E9D45FF0AD2D73177BA63 /* DateLabels.swift */; };
 		21AC5FE9AF25984F695FD114 /* AppGroup.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 02881A3E899EC54597497B06 /* AppGroup.swift */; };
-		2AD9D4A66119A902664FDED7 /* XiaoShiJiModelContainer.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 84DD591A0A9E45ADE33A419C /* XiaoShiJiModelContainer.swift */; };
 		2ED7782F5725B25CF3854B86 /* RootView.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 8B106E7EEF250D5A4615C69B /* RootView.swift */; };
 		313C6E59BF7E340685C067A5 /* PrivacyInfo.xcprivacy in Resources-app */ = {isa = PBXBuildFile; fileRef = 64BE8BE904DED5ED0C637F63 /* PrivacyInfo.xcprivacy */; };
 		348C0FA26E9BC7AC1E9802EC /* DateLabels.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 682E9D45FF0AD2D73177BA63 /* DateLabels.swift */; };
@@ -25,12 +24,9 @@
 		4111B1732F305F6A13CD3540 /* DailyWisdom.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = C3EF29A228D37362B6A23575 /* DailyWisdom.swift */; };
 		58AC44003E26067EF5B2B576 /* XiaoShiJiApp.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 2DD06468A4D92BF915DC03C6 /* XiaoShiJiApp.swift */; };
 		5976C01A5DDEB84611F56B6E /* ReadingSession.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = B15F70D11646B685478CA939 /* ReadingSession.swift */; };
-		5C7E7A5BF291D4083FBEF207 /* DailyWisdomScheduler.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 4128748E944F0C4EB8EF4F3B /* DailyWisdomScheduler.swift */; };
 		63EC5523FEBB64B82FC431B6 /* WisdomLibrary.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = EDE2E4C3827C1D525A39E0A5 /* WisdomLibrary.swift */; };
 		69585967C0C08DFB95507F2C /* StoneShelfItem.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = BD4C6B7DD58EEA3AC8814C5D /* StoneShelfItem.swift */; };
-		6B71FFE513695FBD8F6E013B /* StoneShelfItem.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = BD4C6B7DD58EEA3AC8814C5D /* StoneShelfItem.swift */; };
 		6E850F8136234B9C894946D2 /* PrivacyInfo.xcprivacy in Resources-widget */ = {isa = PBXBuildFile; fileRef = 64BE8BE904DED5ED0C637F63 /* PrivacyInfo.xcprivacy */; };
-		740F681310E98025D6E7DFE9 /* WisdomRepository.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 0535C2679A17F26F116D0D82 /* WisdomRepository.swift */; };
 		7D04A0FB97FAB0BCDBD160DE /* Assets.xcassets in Resources-app */ = {isa = PBXBuildFile; fileRef = 803BBA398FFC914281D54DA1 /* Assets.xcassets */; };
 		9083706EADC729C921A1A66D /* TodayScreen.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = F46E0CB4CB5FEE42C2895994 /* TodayScreen.swift */; };
 		97BBCFCBB1B07320C1E2A8BE /* XiaoShiJiModelContainer.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 84DD591A0A9E45ADE33A419C /* XiaoShiJiModelContainer.swift */; };
@@ -43,9 +39,7 @@
 		BFE531C887E0A20FC9AF3274 /* WisdomRepository.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 0535C2679A17F26F116D0D82 /* WisdomRepository.swift */; };
 		C317EC4E47C390B42F5C2A17 /* Theme.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = DB04E09E0E64C87EED13214C /* Theme.swift */; };
 		C8BD0BB6BCF3DC6212BE4383 /* XiaoShiJiWidget.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 2AF82BE4318B1C93B5DBBC89 /* XiaoShiJiWidget.swift */; };
-		CB0C621B1CBF17DA42B93B01 /* WisdomRecord.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 0CBD717C2A5868D64CBE8898 /* WisdomRecord.swift */; };
 		D943D800ADF4BC61D66DC099 /* XiaoShiJiWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FF0A5B22191CF2E1B3C39C3A /* XiaoShiJiWidget.appex */; settings = { ATTRIBUTES = ( RemoveHeadersOnCopy, ); }; };
-		EB0F476E7BC0316F3AA59661 /* ReadingSession.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = B15F70D11646B685478CA939 /* ReadingSession.swift */; };
 		FB3576CF6DAF5AAF50760F1A /* Wisdom.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 56C69190850FB30BE049C831 /* Wisdom.swift */; };
 		FF2514CDFCD1E0166B3DD4B2 /* WidgetAssets.xcassets in Resources-widget */ = {isa = PBXBuildFile; fileRef = 501E5A56CDFBF72D273F5DDC /* WidgetAssets.xcassets */; };
 /* End PBXBuildFile section */
@@ -364,15 +358,9 @@
 			buildActionMask = "2147483647";
 			files = (
 				4111B1732F305F6A13CD3540 /* DailyWisdom.swift in Sources-widget */,
-				5C7E7A5BF291D4083FBEF207 /* DailyWisdomScheduler.swift in Sources-widget */,
 				3B19EA8E2DAC760A7B4404E6 /* Wisdom.swift in Sources-widget */,
 				63EC5523FEBB64B82FC431B6 /* WisdomLibrary.swift in Sources-widget */,
 				0F5E173340764091CA447AFC /* Preferences.swift in Sources-widget */,
-				EB0F476E7BC0316F3AA59661 /* ReadingSession.swift in Sources-widget */,
-				6B71FFE513695FBD8F6E013B /* StoneShelfItem.swift in Sources-widget */,
-				CB0C621B1CBF17DA42B93B01 /* WisdomRecord.swift in Sources-widget */,
-				740F681310E98025D6E7DFE9 /* WisdomRepository.swift in Sources-widget */,
-				2AD9D4A66119A902664FDED7 /* XiaoShiJiModelContainer.swift in Sources-widget */,
 				21AC5FE9AF25984F695FD114 /* AppGroup.swift in Sources-widget */,
 				2002CEF45E8FC1DFE3B5CEF3 /* DateLabels.swift in Sources-widget */,
 				C317EC4E47C390B42F5C2A17 /* Theme.swift in Sources-widget */,
@@ -410,6 +398,8 @@
 				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = Resources/XiaoShiJi.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -436,6 +426,8 @@
 				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1";
+				SUPPORTS_MACCATALYST = NO;
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CODE_SIGN_ENTITLEMENTS = Resources/XiaoShiJi.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;

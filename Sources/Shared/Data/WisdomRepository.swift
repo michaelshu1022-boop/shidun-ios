@@ -13,9 +13,12 @@
 import Foundation
 import SwiftData
 import PencilKit
+import OSLog
 
 @MainActor
 public struct WisdomRepository {
+
+    private static let logger = Logger(subsystem: "com.example.xiaoshiji", category: "Repository")
 
     public let context: ModelContext
     public let daily: DailyWisdom
@@ -36,14 +39,21 @@ public struct WisdomRepository {
         if let existing = record(forDay: dayNumber) {
             existing.readCount += 1
             existing.lastSeenAt = now
+            if isOnShelf(wisdomID: existing.wisdomID) && !existing.isFavorite {
+                existing.isFavorite = true
+            }
             save()
             return existing
         }
 
+        let alreadySaved = isOnShelf(wisdomID: wisdom.id)
         let new = WisdomRecord(
             wisdomID: wisdom.id,
             dayNumber: dayNumber,
-            day: daily.calendar.startOfDay(for: now)
+            day: daily.calendar.startOfDay(for: now),
+            isFavorite: alreadySaved,
+            firstSeenAt: now,
+            lastSeenAt: now
         )
         context.insert(new)
         save()
@@ -56,7 +66,42 @@ public struct WisdomRepository {
             predicate: #Predicate { $0.dayNumber == dayNumber }
         )
         descriptor.fetchLimit = 1
-        return try? context.fetch(descriptor).first
+        do {
+            return try context.fetch(descriptor).first
+        } catch {
+            Self.logger.error("Failed to fetch WisdomRecord for day \(dayNumber): \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    /// 打开过去的某一天（没有记录则落库，有则累加阅读次数）。
+    @discardableResult
+    public func openPast(date: Date, now: Date = Date()) -> WisdomRecord {
+        let day = daily.calendar.startOfDay(for: date)
+        let dayNumber = daily.dayNumber(of: day)
+        if let existing = record(forDay: dayNumber) {
+            existing.readCount += 1
+            existing.lastSeenAt = now
+            if isOnShelf(wisdomID: existing.wisdomID) && !existing.isFavorite {
+                existing.isFavorite = true
+            }
+            save()
+            return existing
+        }
+
+        let wisdom = daily.wisdom(on: day)
+        let alreadySaved = isOnShelf(wisdomID: wisdom.id)
+        let fresh = WisdomRecord(
+            wisdomID: wisdom.id,
+            dayNumber: dayNumber,
+            day: day,
+            isFavorite: alreadySaved,
+            firstSeenAt: now,
+            lastSeenAt: now
+        )
+        context.insert(fresh)
+        save()
+        return fresh
     }
 
     /// 按日期取（或按需创建）那张卡片——「回看往日」用。没有读过的日子不落库，只给一份现场构造的临时对象。
@@ -68,6 +113,7 @@ public struct WisdomRepository {
             wisdomID: wisdom.id,
             dayNumber: dayNumber,
             day: daily.calendar.startOfDay(for: date),
+            isFavorite: isOnShelf(wisdomID: wisdom.id),
             firstSeenAt: now,
             lastSeenAt: now,
             readCount: 0
@@ -81,72 +127,78 @@ public struct WisdomRepository {
 
     // MARK: - 收藏
 
-    /// 切换收藏：同时维护 WisdomRecord.isFavorite 与 StoneShelfItem 两处，保证一致。
-    public func toggleFavorite(record: WisdomRecord, now: Date = Date()) {
-        let newValue = !record.isFavorite
-        record.isFavorite = newValue
-
-        // SwiftData 的 #Predicate 不能捕获「某个对象的属性」，先取出纯值再比较。
-        let targetWisdomID = record.wisdomID
-        let shelfDescriptor = FetchDescriptor<StoneShelfItem>(
-            predicate: #Predicate { $0.wisdomID == targetWisdomID }
-        )
-        let fetched: [StoneShelfItem] = (try? context.fetch(shelfDescriptor)) ?? []
-        let existing: StoneShelfItem? = fetched.first
-
-        if newValue {
-            let caption = String(
-                record.noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)
-            )
-            if let existing {
-                existing.savedAt = now
-                existing.caption = caption
-            } else {
-                let item = StoneShelfItem(
-                    wisdomID: record.wisdomID,
-                    savedAt: now,
-                    savedOnDay: record.day,
-                    caption: caption
-                )
-                context.insert(item)
-            }
-            // 只在「这一句对应的那条某天记录」同步 isFavorite（同一天只一条）。
-            record.isFavorite = true
-        } else if let existing {
-            context.delete(existing)
-        }
-        save()
+    /// 查询某条语录是否在石匣里。
+    public func isOnShelf(wisdomID: Int) -> Bool {
+        shelfItem(for: wisdomID) != nil
     }
 
-    /// 把一条语录加进石匣（从「回看往日」里收藏时用；没有当天的 WisdomRecord 时需要先落一条）。
+    /// 取石匣里的某一条收藏项。
+    public func shelfItem(for wisdomID: Int) -> StoneShelfItem? {
+        let target = wisdomID
+        var descriptor = FetchDescriptor<StoneShelfItem>(
+            predicate: #Predicate { $0.wisdomID == target }
+        )
+        descriptor.fetchLimit = 1
+        return try? context.fetch(descriptor).first
+    }
+
+    /// 切换收藏：同时维护所有对应 WisdomRecord.isFavorite 与 StoneShelfItem 两处，保证一致。
+    public func toggleFavorite(record: WisdomRecord, now: Date = Date()) {
+        let currentlySaved = isOnShelf(wisdomID: record.wisdomID) || record.isFavorite
+        if currentlySaved {
+            removeFromShelf(wisdomID: record.wisdomID)
+            record.isFavorite = false
+            save()
+        } else {
+            addToShelf(
+                wisdomID: record.wisdomID,
+                caption: record.noteText,
+                savedOnDay: record.day,
+                now: now
+            )
+            record.isFavorite = true
+            save()
+        }
+    }
+
+    /// 把一条语录加进石匣（并同步把该语录对应的所有 WisdomRecord.isFavorite 置为 true）。
     ///
     /// - Returns: 新建/沿用的收藏项。
     @discardableResult
-    public func addToShelf(wisdomID: Int, caption: String = "", now: Date = Date()) -> StoneShelfItem? {
+    public func addToShelf(
+        wisdomID: Int,
+        caption: String = "",
+        savedOnDay: Date? = nil,
+        now: Date = Date()
+    ) -> StoneShelfItem? {
         guard WisdomLibrary.wisdom(id: wisdomID) != nil else { return nil }
-        let target = wisdomID
-        let descriptor = FetchDescriptor<StoneShelfItem>(
-            predicate: #Predicate { $0.wisdomID == target }
-        )
-        if let existing = (try? context.fetch(descriptor))?.first {
-            let trimmed = caption.trimmingCharacters(in: .whitespacesAndNewlines)
-            existing.caption = String(trimmed.prefix(80))
+        let trimmed = String(caption.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        let normalizedDay = daily.calendar.startOfDay(for: savedOnDay ?? now)
+
+        let item: StoneShelfItem
+        if let existing = shelfItem(for: wisdomID) {
+            if !trimmed.isEmpty {
+                existing.caption = trimmed
+            }
             existing.savedAt = now
-            save()
-            return existing
+            item = existing
+        } else {
+            let created = StoneShelfItem(
+                wisdomID: wisdomID,
+                savedAt: now,
+                savedOnDay: normalizedDay,
+                caption: trimmed
+            )
+            context.insert(created)
+            item = created
         }
-        let item = StoneShelfItem(
-            wisdomID: wisdomID,
-            savedAt: now,
-            savedOnDay: now,
-            caption: String(caption.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
-        )
-        context.insert(item)
+
+        syncFavoriteFlag(true, forWisdomID: wisdomID)
         save()
         return item
     }
 
-    /// 从石匣移除（不改 WisdomRecord.isFavorite 之外的任何东西）。
+    /// 从石匣移除（同时把所有对应 WisdomRecord.isFavorite 归零）。
     public func removeFromShelf(wisdomID: Int) {
         let target = wisdomID
         let descriptor = FetchDescriptor<StoneShelfItem>(
@@ -155,13 +207,18 @@ public struct WisdomRepository {
         for item in (try? context.fetch(descriptor)) ?? [] {
             context.delete(item)
         }
+        syncFavoriteFlag(false, forWisdomID: wisdomID)
+        save()
+    }
+
+    private func syncFavoriteFlag(_ value: Bool, forWisdomID wisdomID: Int) {
+        let target = wisdomID
         let recordDescriptor = FetchDescriptor<WisdomRecord>(
             predicate: #Predicate { $0.wisdomID == target }
         )
         for record in (try? context.fetch(recordDescriptor)) ?? [] {
-            record.isFavorite = false
+            record.isFavorite = value
         }
-        save()
     }
 
     // MARK: - 阅读流水
@@ -173,25 +230,35 @@ public struct WisdomRepository {
         dwellSeconds: Double = 0,
         hadDoodle: Bool = false
     ) {
-        let isFirst = record.readCount <= 1
+        let targetDay = record.dayNumber
+        var existingDescriptor = FetchDescriptor<ReadingSession>(
+            predicate: #Predicate { $0.dayNumber == targetDay }
+        )
+        existingDescriptor.fetchLimit = 1
+        let hasReadToday = ((try? context.fetchCount(existingDescriptor)) ?? 0) > 0
         let session = ReadingSession(
             dayNumber: record.dayNumber,
             wisdomID: record.wisdomID,
             startedAt: startedAt,
             dwellSeconds: dwellSeconds,
             hadDoodle: hadDoodle,
-            isFirstReadOfDay: isFirst
+            isFirstReadOfDay: !hasReadToday
         )
         context.insert(session)
         save()
     }
 
     /// 已经读过的日子数（去重）与读过的总次数。
+    /// 直接使用 SQLite COUNT 查询，避免把全部 ReadingSession 行加载到内存。
     public func readingStats() -> (days: Int, visits: Int) {
-        let descriptor = FetchDescriptor<ReadingSession>()
-        let sessions = (try? context.fetch(descriptor)) ?? []
-        let days = Set(sessions.map { $0.dayNumber }).count
-        return (days, sessions.count)
+        let visitsDescriptor = FetchDescriptor<ReadingSession>()
+        let visits = (try? context.fetchCount(visitsDescriptor)) ?? 0
+
+        let daysDescriptor = FetchDescriptor<WisdomRecord>(
+            predicate: #Predicate { $0.readCount > 0 }
+        )
+        let days = (try? context.fetchCount(daysDescriptor)) ?? 0
+        return (days, visits)
     }
 
     // MARK: - 备注与涂鸦
@@ -203,13 +270,16 @@ public struct WisdomRepository {
         save()
     }
 
+    /// 更新仅存在于石匣中的收藏项批注（没有对应 WisdomRecord 时使用）。
+    public func setShelfCaption(_ text: String, forWisdomID wisdomID: Int) {
+        guard let item = shelfItem(for: wisdomID) else { return }
+        item.caption = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        save()
+    }
+
     /// 把 WisdomRecord.noteText 的前 80 字同步进对应的 StoneShelfItem。
     private func syncCaption(with record: WisdomRecord) {
-        let target = record.wisdomID
-        let descriptor = FetchDescriptor<StoneShelfItem>(
-            predicate: #Predicate { $0.wisdomID == target }
-        )
-        guard let item = (try? context.fetch(descriptor))?.first else { return }
+        guard let item = shelfItem(for: record.wisdomID) else { return }
         item.caption = String(record.noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
     }
 
@@ -221,12 +291,15 @@ public struct WisdomRepository {
 
     // MARK: - 落盘
 
-    private func save() {
+    @discardableResult
+    public func save() -> Bool {
         do {
             try context.save()
+            return true
         } catch {
-            // 本地数据库写失败时只可能是磁盘满或文件损坏；不崩，留给下次操作再试。
-            assertionFailure("保存失败: \(error)")
+            // 本地数据库写失败时只可能是磁盘满或文件损坏；记录日志，不崩，留给下次操作再试。
+            Self.logger.error("ModelContext save failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 }
