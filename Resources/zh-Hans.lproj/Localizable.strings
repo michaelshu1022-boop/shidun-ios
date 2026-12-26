@@ -1,0 +1,32 @@
+/* 小石记 · 简体中文文案（默认语言） */
+
+"app.name" = "小石记";
+"app.tagline" = "今天，只捡一块小石头";
+
+"today.title" = "今天的小石";
+"today.subtitle" = "读完就走，不必停留";
+"today.drawHint" = "在这里画两笔";
+"today.favorite" = "收进石匣";
+"today.unfavorite" = "已收进石匣";
+
+"archive.title" = "石匣";
+"archive.empty" = "还没有收藏。喜欢的再捡一块。";
+"archive.history" = "读过的路";
+"archive.notes" = "我的批注";
+
+"settings.title" = "偏好";
+"settings.theme" = "纸面";
+"settings.theme.paper" = "米纸";
+"settings.theme.cave" = "暗洞";
+"settings.theme.system" = "跟随系统";
+"settings.reminder" = "每日提醒";
+"settings.reminder.enabled" = "每天叫我一次";
+"settings.reminder.time" = "时间";
+"settings.haptics" = "轻触反馈";
+"settings.pencil" = "画笔粗细";
+"settings.privacy" = "小石记不上网，数据只在你手机上";
+
+"morning.notification.title" = "新石头到了";
+"morning.notification.body" = "今天只有一块，捡完就够。";
+
+"error.save.failed" = "没存上，再试一次。";
