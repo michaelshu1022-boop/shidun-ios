@@ -51,7 +51,7 @@ struct ShelfScreen: View {
 
     var body: some View {
         ZStack {
-            palette.background.ignoresSafeArea()
+            PaperBackground(colorScheme: colorScheme)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -106,12 +106,15 @@ struct ShelfScreen: View {
                         .padding(.horizontal, 18)
                         .frame(minHeight: 40)
                         .background(
-                            Capsule().fill(selected ? palette.ink : Color.clear)
+                            SketchCardBackground(
+                                fill: selected ? palette.ink : Color.clear,
+                                border: selected ? palette.ink : palette.ink.opacity(0.28),
+                                lineWidth: 1.5,
+                                seed: 2.2
+                            )
+                            .padding(3)
                         )
-                        .overlay(
-                            Capsule().strokeBorder(palette.hairline, lineWidth: selected ? 0 : 1)
-                        )
-                        .contentShape(Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -161,12 +164,13 @@ struct ShelfScreen: View {
         .padding(.trailing, query.isEmpty ? 14 : 6)
         .frame(minHeight: 46)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(palette.card)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(palette.hairline, lineWidth: 1)
+            SketchCardBackground(
+                fill: palette.card,
+                border: palette.ink.opacity(0.26),
+                lineWidth: 1.6,
+                seed: 3.8
+            )
+            .padding(4)
         )
     }
 
@@ -196,15 +200,15 @@ struct ShelfScreen: View {
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
                 .background(
-                    Capsule().fill(selected ? palette.seal.opacity(0.12) : palette.card)
-                )
-                .overlay(
-                    Capsule().strokeBorder(
-                        selected ? palette.seal.opacity(0.5) : palette.hairline,
-                        lineWidth: 1
+                    SketchCardBackground(
+                        fill: selected ? palette.seal.opacity(0.12) : palette.card,
+                        border: selected ? palette.seal.opacity(0.55) : palette.ink.opacity(0.20),
+                        lineWidth: selected ? 1.7 : 1.3,
+                        seed: 5.4
                     )
+                    .padding(3)
                 )
-                .contentShape(Capsule())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -280,12 +284,13 @@ struct ShelfScreen: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(palette.card)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(palette.hairline, lineWidth: 1)
+            SketchCardBackground(
+                fill: palette.card,
+                border: palette.ink.opacity(0.26),
+                lineWidth: 1.8,
+                seed: 7.1
+            )
+            .padding(5)
         )
     }
 
@@ -331,9 +336,9 @@ struct ShelfScreen: View {
                 Circle()
                     .fill(palette.seal.opacity(0.85))
                     .frame(width: 7, height: 7)
-                Rectangle()
-                    .fill(palette.hairline)
-                    .frame(width: 1)
+                SketchLine(seed: 4.4)
+                    .stroke(palette.ink.opacity(0.22), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    .frame(width: 6)
                     .frame(maxHeight: .infinity)
             }
             .padding(.top, 6)
@@ -374,12 +379,13 @@ struct ShelfScreen: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(palette.card)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(palette.hairline, lineWidth: 1)
+                SketchCardBackground(
+                    fill: palette.card,
+                    border: palette.ink.opacity(0.20),
+                    lineWidth: 1.4,
+                    seed: 8.6
+                )
+                .padding(3)
             )
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -406,8 +412,19 @@ struct ShelfScreen: View {
                 .frame(maxWidth: 260)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 48)
-        .padding(.bottom, 24)
+        .padding(.vertical, 30)
+        .padding(.horizontal, 18)
+        .background(
+            SketchCardBackground(
+                fill: palette.card.opacity(0.7),
+                border: palette.ink.opacity(0.18),
+                lineWidth: 1.6,
+                seed: 9.9
+            )
+            .padding(4)
+        )
+        .padding(.top, 24)
+        .padding(.bottom, 12)
     }
 
     // MARK: - 数据

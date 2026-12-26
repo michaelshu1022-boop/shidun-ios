@@ -174,61 +174,106 @@ public struct Aliyi: View {
     private func draw(context: inout GraphicsContext, size canvasSize: CGSize, blink: Double) {
         let w = canvasSize.width
         let h = canvasSize.height
-        let lineWidth = max(1.5, w * 0.028)
+        let lineWidth = max(1.5, w * 0.030)
 
-        // ── 身体：一块不对称的圆角鹅卵石 ──────────────────────
-        var body = Path()
-        body.move(to: CGPoint(x: w * 0.12, y: h * 0.62))
-        body.addCurve(
-            to: CGPoint(x: w * 0.48, y: h * 0.10),
-            control1: CGPoint(x: w * 0.10, y: h * 0.28),
-            control2: CGPoint(x: w * 0.24, y: h * 0.12)
-        )
-        body.addCurve(
-            to: CGPoint(x: w * 0.90, y: h * 0.50),
-            control1: CGPoint(x: w * 0.74, y: h * 0.08),
-            control2: CGPoint(x: w * 0.92, y: h * 0.26)
-        )
-        body.addCurve(
-            to: CGPoint(x: w * 0.50, y: h * 0.92),
-            control1: CGPoint(x: w * 0.88, y: h * 0.80),
-            control2: CGPoint(x: w * 0.72, y: h * 0.92)
-        )
-        body.addCurve(
-            to: CGPoint(x: w * 0.12, y: h * 0.62),
-            control1: CGPoint(x: w * 0.28, y: h * 0.92),
-            control2: CGPoint(x: w * 0.14, y: h * 0.84)
-        )
-        body.closeSubpath()
+        // ── 身体：一块歪歪扭扭的鹅卵石（重手描一遍，双线像铅笔来回勾勒） ──
+        let body = stonePath(w: w, h: h, wobble: 0.012, seed: 0.0)
 
+        // 里面的石头灰，稍微歪着涂，留白不涂满，像蜡笔没涂匀
         context.fill(body, with: .color(bodyColor))
+        drawHatching(&context, w: w, h: h, lineWidth: lineWidth)
+
+        // 第一道：主轮廓（重）
         context.stroke(
             body,
             with: .color(lineColor),
             style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
         )
 
-        // ── 头顶三道生长纹 ─────────────────────────────────
+        // 第二道：稍微错位、轻一点的复描，形成手绘的「出界」感
+        let sketch = stonePath(w: w, h: h, wobble: 0.020, seed: 1.3)
+        context.stroke(
+            sketch,
+            with: .color(lineColor.opacity(0.42)),
+            style: StrokeStyle(lineWidth: lineWidth * 0.62, lineCap: .round, lineJoin: .round)
+        )
+
+        // ── 头顶三道生长纹（草草几笔，长短不齐） ─────────────────
         if showsStriations {
             var stripes = Path()
-            stripes.move(to: CGPoint(x: w * 0.34, y: h * 0.24))
-            stripes.addQuadCurve(to: CGPoint(x: w * 0.52, y: h * 0.15), control: CGPoint(x: w * 0.42, y: h * 0.14))
-            stripes.move(to: CGPoint(x: w * 0.40, y: h * 0.32))
-            stripes.addQuadCurve(to: CGPoint(x: w * 0.60, y: h * 0.22), control: CGPoint(x: w * 0.50, y: h * 0.21))
-            stripes.move(to: CGPoint(x: w * 0.46, y: h * 0.41))
-            stripes.addQuadCurve(to: CGPoint(x: w * 0.68, y: h * 0.30), control: CGPoint(x: w * 0.57, y: h * 0.29))
+            stripes.move(to: CGPoint(x: w * 0.33, y: h * 0.255))
+            stripes.addQuadCurve(to: CGPoint(x: w * 0.51, y: h * 0.16), control: CGPoint(x: w * 0.41, y: h * 0.145))
+            stripes.move(to: CGPoint(x: w * 0.40, y: h * 0.335))
+            stripes.addQuadCurve(to: CGPoint(x: w * 0.61, y: h * 0.225), control: CGPoint(x: w * 0.50, y: h * 0.215))
+            stripes.move(to: CGPoint(x: w * 0.46, y: h * 0.425))
+            stripes.addQuadCurve(to: CGPoint(x: w * 0.69, y: h * 0.305), control: CGPoint(x: w * 0.58, y: h * 0.295))
             context.stroke(
                 stripes,
-                with: .color(lineColor.opacity(0.55)),
-                style: StrokeStyle(lineWidth: lineWidth * 0.7, lineCap: .round)
+                with: .color(lineColor.opacity(0.5)),
+                style: StrokeStyle(lineWidth: lineWidth * 0.66, lineCap: .round)
             )
         }
 
         drawFace(context: &context, w: w, h: h, lineWidth: lineWidth, blink: blink)
 
-        // ── 朱砂小印（石头「出生」的那点） ────────────────────
-        let seal = CGRect(x: w * 0.80, y: h * 0.74, width: w * 0.10, height: w * 0.10)
+        // ── 朱砂小印（石头「出生」的那点），画成随手点的一坨 ───────
+        let seal = CGRect(x: w * 0.80, y: h * 0.735, width: w * 0.105, height: w * 0.10)
         context.fill(Path(ellipseIn: seal), with: .color(Palette.seal.opacity(0.85)))
+        context.fill(
+            Path(ellipseIn: seal.offsetBy(dx: -w * 0.012, dy: h * 0.008).insetBy(dx: w * 0.012, dy: h * 0.006)),
+            with: .color(Palette.seal.opacity(0.45))
+        )
+    }
+
+    /// 手抖的石头轮廓：wobble 越大越歪，seed 决定这一遍往哪儿抖。
+    private func stonePath(w: CGFloat, h: CGFloat, wobble: CGFloat, seed: CGFloat) -> Path {
+        let a = wobble
+        func p(_ x: CGFloat, _ y: CGFloat, _ k: CGFloat) -> CGPoint {
+            CGPoint(
+                x: w * (x + sin(k + seed) * a),
+                y: h * (y + cos(k * 1.7 + seed) * a * 0.8)
+            )
+        }
+        var body = Path()
+        body.move(to: p(0.12, 0.62, 0.4))
+        body.addCurve(
+            to: p(0.48, 0.10, 1.9),
+            control1: p(0.10, 0.28, 1.1),
+            control2: p(0.24, 0.12, 2.6)
+        )
+        body.addCurve(
+            to: p(0.90, 0.50, 3.4),
+            control1: p(0.74, 0.08, 4.0),
+            control2: p(0.92, 0.26, 4.7)
+        )
+        body.addCurve(
+            to: p(0.50, 0.92, 5.5),
+            control1: p(0.88, 0.80, 5.0),
+            control2: p(0.72, 0.92, 5.8)
+        )
+        body.addCurve(
+            to: p(0.12, 0.62, 0.4),
+            control1: p(0.28, 0.92, 0.9),
+            control2: p(0.14, 0.84, 3.0)
+        )
+        body.closeSubpath()
+        return body
+    }
+
+    /// 石头右下的几道斜排线，像铅笔扫的两笔阴影。
+    private func drawHatching(_ c: inout GraphicsContext, w: CGFloat, h: CGFloat, lineWidth: CGFloat) {
+        var hatch = Path()
+        for (index, t) in [CGFloat(0), 1, 2, 3].enumerated() {
+            let x = w * (0.62 + t * 0.058)
+            let y = h * (0.78 + CGFloat(index % 2) * 0.01)
+            hatch.move(to: CGPoint(x: x, y: y))
+            hatch.addLine(to: CGPoint(x: x - w * 0.075, y: y - h * 0.12))
+        }
+        c.stroke(
+            hatch,
+            with: .color(lineColor.opacity(0.20)),
+            style: StrokeStyle(lineWidth: lineWidth * 0.55, lineCap: .round)
+        )
     }
 
     private func drawFace(context: inout GraphicsContext, w: CGFloat, h: CGFloat, lineWidth: CGFloat, blink: Double) {

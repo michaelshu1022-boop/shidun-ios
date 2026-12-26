@@ -249,6 +249,95 @@ def check_resources() -> None:
         f"PrivacyInfo.xcprivacy 缺少 UserDefaults 理由: {ud_reasons}",
     )
 
+    # ── 节点 3：WidgetAssets 的 AccentColor（小组件强调色不能缺）──
+    app_root = ROOT / "Resources"
+    accent_candidates = [
+        p for p in ROOT.rglob("AccentColor.colorset")
+        if p.is_dir()
+    ]
+    widget_accent = [p for p in accent_candidates if "WidgetAssets" in str(p)]
+    check(
+        bool(widget_accent),
+        f"WidgetAssets 里有 AccentColor.colorset：{[str(p.relative_to(ROOT)) for p in widget_accent]}",
+        "WidgetAssets 缺少 AccentColor.colorset（小组件强调色会退成系统蓝）",
+    )
+    for colorset in widget_accent:
+        contents = colorset / "Contents.json"
+        check(contents.is_file(), f"{colorset.relative_to(ROOT)} 有 Contents.json", f"{colorset.relative_to(ROOT)} 缺 Contents.json")
+        if contents.is_file():
+            data = json.loads(contents.read_text(encoding="utf-8"))
+            colors = data.get("colors", [])
+            has_any = False
+            for entry in colors:
+                comp = entry.get("color", {}).get("components", {})
+                if comp:
+                    has_any = True
+            check(has_any, f"{colorset.relative_to(ROOT)} 定义了颜色分量", f"{colorset.relative_to(ROOT)} 里没有任何颜色分量")
+
+    # 主 App 的 AccentColor 和小组件的必须是同一份颜色（都是 C9522C）
+    def accent_hex(colorset: Path) -> set[str]:
+        out = set()
+        contents = colorset / "Contents.json"
+        if not contents.is_file():
+            return out
+        for entry in json.loads(contents.read_text(encoding="utf-8")).get("colors", []):
+            comp = entry.get("color", {}).get("components", {})
+            r, g, b = comp.get("red"), comp.get("green"), comp.get("blue")
+            if r is not None and g is not None and b is not None:
+                def to_byte(v: str) -> int:
+                    v = v.strip()
+                    return round(float(v) * 255) if "." in v or "0x" not in v else int(v, 16)
+                try:
+                    out.add(f"{to_byte(r):02X}{to_byte(g):02X}{to_byte(b):02X}".upper())
+                except ValueError:
+                    pass
+        return out
+
+    main_accent = [p for p in accent_candidates if "WidgetAssets" not in str(p)]
+    if main_accent and widget_accent:
+        main_hex = accent_hex(main_accent[0])
+        widget_hex = accent_hex(widget_accent[0])
+        check(
+            bool(main_hex) and main_hex == widget_hex,
+            f"主 App 与小组件的 AccentColor 一致：{sorted(main_hex)}",
+            f"AccentColor 不一致：主 App {sorted(main_hex)} vs 小组件 {sorted(widget_hex)}",
+        )
+
+    # ── 节点 3：阿砾眨眼必须是「闭→停→睁」的布尔状态，不能用计数奇偶 ──
+    aliyi = (ROOT / "Sources" / "XiaoShiJi" / "Aliyi.swift").read_text(encoding="utf-8")
+    check(
+        "isBlinking" in aliyi and "blinkCount" not in aliyi,
+        "阿砾用 isBlinking 布尔控制眨眼（闭→停→睁）",
+        "Aliyi.swift 还在用 blinkCount 奇偶判断眨眼（会闭眼不睁）",
+    )
+
+    # ── 节点 3：PencilKit 涂鸦组件文件都在，并且 TodayScreen / StoneDetailView 接上了 ──
+    ui = ROOT / "Sources" / "XiaoShiJi"
+    for name in ("DoodleInk.swift", "DoodleCanvas.swift", "DoodlePad.swift"):
+        check((ui / name).is_file(), f"涂鸦组件 {name} 存在", f"缺少涂鸦组件 {name}")
+
+    today = (ui / "TodayScreen.swift").read_text(encoding="utf-8")
+    detail = (ui / "StoneDetailView.swift").read_text(encoding="utf-8")
+    for label, text in (("TodayScreen", today), ("StoneDetailView", detail)):
+        check("DoodlePad(" in text, f"{label} 接入了涂鸦画布", f"{label} 还没接入 DoodlePad")
+        check("已涂鸦" in text, f"{label} 有「已涂鸦」标记", f"{label} 缺少「已涂鸦」标记")
+        check("setDoodle(" in text, f"{label} 经 WisdomRepository 保存涂鸦", f"{label} 没有调用 WisdomRepository.setDoodle")
+
+    record_src = (ROOT / "Sources" / "Shared" / "Data" / "WisdomRecord.swift").read_text(encoding="utf-8")
+    check("doodleData" in record_src, "WisdomRecord 有 doodleData 字段", "WisdomRecord 缺少 doodleData 字段")
+    repo_src = (ROOT / "Sources" / "Shared" / "Data" / "WisdomRepository.swift").read_text(encoding="utf-8")
+    check("func setDoodle(" in repo_src, "WisdomRepository 有 setDoodle", "WisdomRepository 缺少 setDoodle")
+    check(
+        "PKDrawing(data:" in record_src or "PKDrawing(data: " in record_src,
+        "WisdomRecord 能把 doodleData 读回 PKDrawing",
+        "WisdomRecord 没有恢复涂鸦（读回 PKDrawing）的代码",
+    )
+
+    # 涂鸦必须先 import PencilKit
+    for name in ("DoodleInk.swift", "DoodleCanvas.swift", "DoodlePad.swift", "TodayScreen.swift", "StoneDetailView.swift"):
+        src = (ui / name).read_text(encoding="utf-8")
+        check("PencilKit" in src, f"{name} 引入了 PencilKit", f"{name} 没有 import PencilKit")
+
     # entitlements 里必须有 App Group，并且和 Swift 里的常量对得上
     ent = plistlib.loads((ROOT / "Resources" / "XiaoShiJi.entitlements").read_bytes())
     groups = ent.get("com.apple.security.application-groups", [])

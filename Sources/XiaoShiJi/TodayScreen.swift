@@ -16,6 +16,7 @@ import SwiftUI
 import SwiftData
 import UIKit
 import Observation
+import PencilKit
 
 @Observable
 @MainActor
@@ -68,6 +69,12 @@ struct TodayScreen: View {
     // 回看往日
     @State private var showPastSheet = false
 
+    // 涂鸦
+    @State private var isDoodling = false
+
+    /// 今天这张卡有没有画过（「已涂鸦」小标记用；strokeCount 不会从磁盘读二进制）。
+    private var hasDoodle: Bool { (todayRecord?.strokeCount ?? 0) > 0 }
+
     private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
 
     private var isPreviewing: Bool { model.preview != nil }
@@ -109,7 +116,7 @@ struct TodayScreen: View {
 
     var body: some View {
         ZStack {
-            palette.background.ignoresSafeArea()
+            PaperBackground(colorScheme: colorScheme)
 
             ScrollView {
                 VStack(spacing: Metrics.sectionGap) {
@@ -119,7 +126,10 @@ struct TodayScreen: View {
                     }
                     if isPreviewing { previewBanner }
                     stoneCard
-                    if !isPreviewing { noteSection }
+                    if !isPreviewing {
+                        if isDoodling { doodlePad }
+                        noteSection
+                    }
                     footrow
                 }
                 .padding(.horizontal, Metrics.pagePadding)
@@ -193,14 +203,14 @@ struct TodayScreen: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(palette.card)
-                                .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+                            SketchCardBackground(
+                                fill: palette.card,
+                                border: palette.ink.opacity(0.35),
+                                lineWidth: 1.6,
+                                seed: 1.7
+                            )
                         )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(palette.hairline, lineWidth: 1)
-                        )
+                        .padding(4)
                         .transition(
                             reduceMotion
                                 ? .opacity
@@ -316,6 +326,12 @@ struct TodayScreen: View {
                 .accessibilityAddTraits(.isHeader)
                 .id(activeStatementIdentity)
 
+            // 语录下面随手划一道，像用铅笔勾了一下重点
+            SketchUnderline(seed: 0.9)
+                .stroke(palette.ink.opacity(0.22), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                .frame(height: 6)
+                .padding(.trailing, 70)
+
             Text(model.preview?.footnote ?? "今天的这一块，只属于今天。")
                 .font(TypeStyle.footnote)
                 .foregroundStyle(palette.soft)
@@ -326,19 +342,52 @@ struct TodayScreen: View {
 
             HStack(spacing: Metrics.itemGap) {
                 ThemeChip(title: activeWisdom.theme.title, palette: palette)
+                if hasDoodle {
+                    Text("已涂鸦")
+                        .font(TypeStyle.label)
+                        .foregroundStyle(palette.seal)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Palette.seal.opacity(0.12)))
+                        .accessibilityLabel("这一块已经涂鸦")
+                }
                 Spacer()
+                if !isPreviewing {
+                    Button {
+                        if isDoodling && isEditingNote { commitNote() }
+                        withAnimation(.easeInOut(duration: 0.18)) { isDoodling.toggle() }
+                    } label: {
+                        Label(isDoodling ? "收起涂鸦" : (hasDoodle ? "继续涂鸦" : "随手涂鸦"),
+                              systemImage: isDoodling ? "chevron.up.circle" : "scribble.variable")
+                            .font(TypeStyle.label)
+                            .foregroundStyle(isDoodling ? palette.seal : palette.soft)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isDoodling ? "收起涂鸦画布" : "打开涂鸦画布")
+                }
                 favoriteButton
             }
         }
         .padding(Metrics.cardPadding)
         .background(
-            RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-                .fill(palette.card)
+            SketchCardBackground(
+                fill: palette.card,
+                border: palette.ink.opacity(0.28),
+                lineWidth: 2.0,
+                seed: 0.4
+            )
+            .padding(6)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
-                .strokeBorder(palette.hairline, lineWidth: 1)
-        )
+        .overlay(alignment: .topLeading) {
+            // 石头顶上那一小撮「手画的角」，像随手给石头圈了个记号
+            SketchUnderline(seed: 2.1)
+                .stroke(palette.seal.opacity(0.55), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                .frame(width: 46, height: 7)
+                .offset(x: 22, y: 9)
+                .accessibilityHidden(true)
+        }
     }
 
     private var statementFont: Font {
@@ -387,6 +436,28 @@ struct TodayScreen: View {
         }
     }
 
+    // MARK: - 随手涂鸦
+
+    /// 画布只在要画的时候才出现：卡片上一个入口，点开下面多出一张纸。
+    private var doodlePad: some View {
+        DoodlePad(
+            initialDrawing: todayRecord?.drawing ?? PKDrawing(),
+            ensureRecord: {
+                if let todayRecord { return todayRecord }
+                let repo = WisdomRepository(context: modelContext, daily: daily)
+                let record = repo.openToday()
+                todayRecord = record
+                return record
+            },
+            onSave: { record, drawing in
+                WisdomRepository(context: modelContext, daily: daily).setDoodle(drawing, on: record)
+            },
+            onCollapse: {
+                withAnimation(.easeInOut(duration: 0.18)) { isDoodling = false }
+            }
+        )
+    }
+
     // MARK: - 我的随感
 
     private var noteSection: some View {
@@ -419,14 +490,14 @@ struct TodayScreen: View {
                     .focused($noteFocused)
                     .padding(14)
                     .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(palette.card)
+                        SketchCardBackground(
+                            fill: palette.card,
+                            border: palette.ink.opacity(0.30),
+                            lineWidth: 1.6,
+                            seed: 3.3
+                        )
+                        .padding(3)
                     )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(palette.hairline, lineWidth: 1)
-                    )
-            } else {
                 Button { beginEditingNote() } label: {
                     Text(displayNote.isEmpty ? "今天想给自己的这句话留点什么？" : displayNote)
                         .font(TypeStyle.body)
@@ -435,12 +506,13 @@ struct TodayScreen: View {
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .padding(14)
                         .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(palette.card)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(palette.hairline, lineWidth: 1)
+                            SketchCardBackground(
+                                fill: palette.card,
+                                border: palette.ink.opacity(0.22),
+                                lineWidth: 1.5,
+                                seed: 5.1
+                            )
+                            .padding(3)
                         )
                 }
                 .buttonStyle(.plain)
@@ -544,6 +616,7 @@ struct TodayScreen: View {
         let repository = WisdomRepository(context: modelContext, daily: daily)
         let record = repository.openToday(now: now)
         todayRecord = record
+        isDoodling = false
         noteDraft = record.noteText
         model.preview = nil
         model.mood = .calm
@@ -689,7 +762,7 @@ struct PastDaysSheet: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                palette.background.ignoresSafeArea()
+                PaperBackground(colorScheme: colorScheme)
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(days, id: \.dayNumber) { item in

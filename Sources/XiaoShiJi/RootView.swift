@@ -127,17 +127,30 @@ struct RootView: View {
                         withAnimation(.easeInOut(duration: 0.16)) { tab = item }
                     }
                 } label: {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 3) {
                         Image(systemName: isSelected ? item.selectedIcon : item.icon)
                             .font(.callout.weight(.medium))
+                            .rotationEffect(.degrees(isSelected ? -4 : 0))
                         Text(item.title)
                             .font(.caption2.weight(.medium))
                     }
                     .foregroundStyle(isSelected ? palette.seal : palette.soft)
+                    .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .padding(.top, 6)
                     .padding(.bottom, 4)
                     .contentShape(Rectangle())
+                    .background(
+                        SketchCardBackground(
+                            fill: isSelected ? palette.seal.opacity(0.10) : .clear,
+                            border: isSelected ? palette.seal.opacity(0.55) : .clear,
+                            lineWidth: 1.6,
+                            seed: 2.4
+                        )
+                        .padding(.horizontal, 10)
+                        .padding(.top, 2)
+                        .opacity(isSelected ? 1 : 0)
+                    )
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title)
@@ -145,14 +158,16 @@ struct RootView: View {
             }
         }
         .background(
-            palette.background
-                .opacity(0.96)
-                .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(palette.hairline)
-                        .frame(height: 1)
-                }
+            ZStack(alignment: .top) {
+                palette.background
+                    .opacity(0.97)
+                    .ignoresSafeArea(edges: .bottom)
+                // 底栏上沿不是尺子画的直线，而是一道手描的横线
+                SketchUnderline(seed: 1.2)
+                    .stroke(palette.ink.opacity(0.30), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                    .frame(height: 4)
+                    .padding(.horizontal, 18)
+            }
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("底部导航")

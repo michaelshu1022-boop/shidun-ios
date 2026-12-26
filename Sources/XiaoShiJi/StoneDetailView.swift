@@ -9,6 +9,7 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import PencilKit
 
 /// 导航到石头详情页的纯值路由。
 struct StoneDetailRoute: Hashable, Sendable {
@@ -44,6 +45,10 @@ struct StoneDetailView: View {
     @State private var hintTask: Task<Void, Never>?
     @FocusState private var noteFocused: Bool
 
+    // 涂鸦：画布上的内容以数据形式带着，用来判断「涂过没有」和只读预览。
+    @State private var isDoodling = false
+    @State private var doodleDrawing = PKDrawing()
+
     private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
     private var wisdom: Wisdom? { WisdomLibrary.wisdom(id: route.wisdomID) }
     private var trimmedNote: String {
@@ -52,15 +57,16 @@ struct StoneDetailView: View {
 
     var body: some View {
         ZStack {
-            palette.background.ignoresSafeArea()
+            PaperBackground(colorScheme: colorScheme)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if let day = route.displayDate { dateLine(day) }
                     statement
                     metaRow
-                    Rectangle()
-                        .fill(palette.hairline)
-                        .frame(height: 1)
+                    doodleBlock
+                    SketchUnderline(seed: 2.7)
+                        .stroke(palette.ink.opacity(0.20), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        .frame(height: 6)
                     noteBlock
                 }
                 .padding(.horizontal, Metrics.pagePadding)
@@ -191,18 +197,125 @@ struct StoneDetailView: View {
                     .transition(.opacity)
             }
         }
-        .padding(14)
+        .padding(18)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(palette.card)
+            SketchCardBackground(
+                fill: palette.card,
+                border: palette.ink.opacity(0.26),
+                lineWidth: 1.9,
+                seed: 0.8
+            )
+            .padding(6)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(palette.hairline, lineWidth: 1)
-        )
+        .overlay(alignment: .topLeading) {
+            SketchUnderline(seed: 3.6)
+                .stroke(palette.seal.opacity(0.5), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                .frame(width: 42, height: 6)
+                .offset(x: 20, y: 8)
+                .accessibilityHidden(true)
+        }
+    }
+
+    // MARK: - 涂鸦
+
+    private var hasDoodle: Bool { !doodleDrawing.strokes.isEmpty }
+
+    /// 往期这一块石头上的涂鸦：平时只看，点开可以接着画。
+    private var doodleBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text("涂鸦")
+                    .font(TypeStyle.sectionTitle)
+                    .foregroundStyle(palette.ink)
+                if hasDoodle {
+                    Text("已涂鸦")
+                        .font(TypeStyle.label)
+                        .foregroundStyle(palette.seal)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Palette.seal.opacity(0.12)))
+                }
+                Spacer()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) { isDoodling.toggle() }
+                } label: {
+                    Label(isDoodling ? "收起画布" : (hasDoodle ? "继续涂鸦" : "补一笔"),
+                          systemImage: isDoodling ? "chevron.up.circle" : "scribble.variable")
+                        .font(TypeStyle.label)
+                        .foregroundStyle(isDoodling ? Palette.seal : palette.soft)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isDoodling ? "收起涂鸦画布" : "打开涂鸦画布")
+            }
+
+            if isDoodling {
+                DoodlePad(
+                    initialDrawing: doodleDrawing,
+                    ensureRecord: { ensureRecord() },
+                    onSave: { record, drawing in
+                        doodleDrawing = drawing
+                        WisdomRepository(context: modelContext).setDoodle(drawing, on: record)
+                    },
+                    onCollapse: {
+                        withAnimation(.easeInOut(duration: 0.18)) { isDoodling = false }
+                        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
+                    }
+                )
+            } else if hasDoodle {
+                DoodlePreview(drawing: doodleDrawing, colorScheme: colorScheme)
+                .frame(height: 180)
+                .background(
+                    SketchFrame(wobble: 2.4, seed: 1.5)
+                        .fill(palette.card.opacity(0.85))
+                )
+                .clipShape(SketchFrame(wobble: 2.4, seed: 1.5))
+                .overlay(
+                    SketchBorder(
+                        color: palette.ink.opacity(0.30),
+                        lineWidth: 1.7,
+                        wobble: 2.4,
+                        seed: 1.5
+                    )
+                )
+                .accessibilityLabel("这块石头上的涂鸦")
+            } else {
+                Text("这块石头上还没有笔迹。")
+                    .font(TypeStyle.footnote)
+                    .foregroundStyle(palette.soft)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(
+                        SketchCardBackground(
+                            fill: palette.card,
+                            border: palette.ink.opacity(0.18),
+                            lineWidth: 1.4,
+                            seed: 6.9
+                        )
+                        .padding(3)
+                    )
+            }
+        }
     }
 
     // MARK: - 动作
+
+    /// 涂鸦要落在一条 WisdomRecord 上；从石匣进来还没记录时，现建一条对应日期的。
+    private func ensureRecord() -> WisdomRecord? {
+        if let targetRecord { return targetRecord }
+        let repo = WisdomRepository(context: modelContext)
+        let record: WisdomRecord
+        if let dayNumber = route.dayNumber, let existing = repo.record(forDay: dayNumber) {
+            record = existing
+        } else if let date = route.displayDate {
+            record = repo.openPast(date: date)
+        } else {
+            record = repo.openToday()
+        }
+        targetRecord = record
+        return record
+    }
 
     private func load() {
         guard !loaded else { return }
@@ -233,6 +346,9 @@ struct StoneDetailView: View {
         } else {
             noteText = targetRecord?.noteText ?? ""
         }
+
+        // 把这条记录上已有的涂鸦读回画布（没有就是空）。
+        doodleDrawing = targetRecord?.drawing ?? PKDrawing()
     }
 
     private func beginEditingNote() {
