@@ -49,7 +49,6 @@ public extension Color {
 /// 圆角、间距等尺寸。
 public enum Metrics {
     public static let cardRadius: CGFloat = 24
-    public static let chipRadius: CGFloat = 1000
     public static let pagePadding: CGFloat = 24
     public static let cardPadding: CGFloat = 24
     public static let sectionGap: CGFloat = 32
@@ -72,4 +71,43 @@ public enum TypeStyle {
     public static let footnote = Font.system(size: 13, weight: .regular)
     /// 印章/标签。
     public static let label = Font.system(size: 12, weight: .medium)
+}
+
+// MARK: - 外观
+
+/// 浅色/深色两套 token 的组合。颜色本身都来自 Palette，这里只是按外观挑。
+public struct SurfacePalette: Sendable {
+
+    public let background: Color
+    public let card: Color
+    public let ink: Color
+    public let soft: Color
+
+    public init(colorScheme: ColorScheme) {
+        switch colorScheme {
+        case .dark:
+            background = Palette.cave
+            card = Palette.cardCave
+            ink = Palette.chalk
+            soft = Palette.chalkSoft
+        default:
+            background = Palette.paper
+            card = Palette.cardPaper
+            ink = Palette.ink
+            soft = Palette.inkSoft
+        }
+    }
+
+    /// 卡片外框线（很淡的一圈墨）。
+    public var hairline: Color { ink.opacity(0.10) }
+
+    /// 分类印记的底色。
+    public var chipFill: Color { soft.opacity(0.14) }
+}
+
+public extension View {
+    /// 用 `@Environment(\.colorScheme)` 取一份配色方案。
+    func surfacePalette(_ colorScheme: ColorScheme) -> SurfacePalette {
+        SurfacePalette(colorScheme: colorScheme)
+    }
 }

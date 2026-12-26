@@ -26,7 +26,7 @@ struct XiaoShiJiApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TodayScreen()
+            RootView()
                 .environment(preferences)
                 .preferredColorScheme(colorScheme)
         }
