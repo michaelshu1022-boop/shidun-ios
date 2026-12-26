@@ -54,7 +54,7 @@ targets:
         buildPhase: resources
       - path: Resources/zh-Hans.lproj
         buildPhase: resources
-      - path: Resources/PrivacyInfo.xcprivacy
+      - path: PrivacyInfo.xcprivacy
         buildPhase: resources
     settings:
       base:
@@ -86,7 +86,7 @@ targets:
         buildPhase: resources
       - path: Resources/zh-Hans.lproj
         buildPhase: resources
-      - path: Resources/PrivacyInfo.xcprivacy
+      - path: PrivacyInfo.xcprivacy
         buildPhase: resources
     settings:
       base:
