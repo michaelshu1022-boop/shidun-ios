@@ -193,7 +193,12 @@ public enum GrugFont {
         guard let url = bundledFontURL else {
             return false
         }
-        // Info.plist 若已通过 UIAppFonts 注册，再次调用会安全返回 false（已注册），幂等无副作用。
+        // Info.plist 若已通过 UIAppFonts 完成注册，跳过重复调用以消除控制台 GSFont 警告。
+        let descriptor = CTFontDescriptorCreateWithNameAndSize(postScriptName as CFString, 12)
+        let mandatoryAttributes = Set([kCTFontNameAttribute as String]) as CFSet
+        if CTFontDescriptorCreateMatchingFontDescriptor(descriptor, mandatoryAttributes) != nil {
+            return true
+        }
         _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         return true
     }()

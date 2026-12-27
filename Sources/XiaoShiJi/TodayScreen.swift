@@ -1145,6 +1145,7 @@ struct TodayScreen: View {
                     tomorrowWaitingSlot
                         .id("tomorrow-slot")
                 }
+                .frame(height: 86, alignment: .bottom)
                 .animation(reduceMotion ? .none : stripSwitchSpring, value: activeDayNumber)
                 .animation(
                     reduceMotion ? .none : .spring(response: 0.36, dampingFraction: 0.62),
@@ -1154,6 +1155,7 @@ struct TodayScreen: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
             }
+            .frame(height: 106)
             .onAppear {
                 proxy.scrollTo(activeDayNumber, anchor: .center)
             }
@@ -1169,9 +1171,15 @@ struct TodayScreen: View {
             .onChange(of: recentStrip.count) { oldCount, newCount in
                 // 仅在首次填充日历条时居中滚动至当日，避免点击「更早」展开时被拉回今天
                 guard oldCount == 0, newCount > 0 else { return }
-                proxy.scrollTo(activeDayNumber, anchor: .center)
+                let targetDay = activeDayNumber
+                Task { @MainActor in
+                    await Task.yield()
+                    proxy.scrollTo(targetDay, anchor: .center)
+                }
             }
         }
+        .frame(maxWidth: .infinity)
+        .frame(height: 106)
         .background(
             LinearGradient(
                 colors: [
@@ -1226,7 +1234,7 @@ struct TodayScreen: View {
                     .minimumScaleFactor(0.85)
                     .foregroundStyle(palette.soft.opacity(0.82))
             }
-            .frame(minWidth: 46, minHeight: 82)
+            .frame(width: 46, height: 82)
             .contentShape(Rectangle())
         }
         .buttonStyle(.grugPress)
@@ -1347,7 +1355,7 @@ struct TodayScreen: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.soft.opacity(0.82))
             }
-            .frame(minWidth: 48, minHeight: 82)
+            .frame(width: 48, height: 82)
             .contentShape(Rectangle())
         }
         .buttonStyle(.grugPress)
