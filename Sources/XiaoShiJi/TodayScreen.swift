@@ -1362,7 +1362,7 @@ struct TodayScreen: View {
             WidgetDoodleCache.sync(drawing: activeDrawing, dayNumber: todayNum)
         } else if let todayRecord = repo.record(forDay: todayNum) {
             WidgetPhotoCache.sync(filenames: todayRecord.photoFilenames, dayNumber: todayNum)
-            WidgetDoodleCache.sync(drawing: todayRecord.drawing, dayNumber: todayNum)
+            WidgetDoodleCache.sync(drawing: todayRecord.drawing ?? PKDrawing(), dayNumber: todayNum)
         }
         repo.syncCalendarIndex()
     }
