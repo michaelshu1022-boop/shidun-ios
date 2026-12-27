@@ -299,6 +299,7 @@ public enum WidgetPhotoCache {
 
         guard !available.isEmpty else {
             removeCachedDayFiles(dayNumber: dayNumber, in: dir)
+            AppGroup.saveWidgetPhotosFallback(manifest: nil, imagesByIndex: [:], dayNumber: dayNumber)
             reloadWidgets()
             return
         }
@@ -315,6 +316,7 @@ public enum WidgetPhotoCache {
 
         var manifestItems: [WidgetPhotoSlotMeta] = []
         manifestItems.reserveCapacity(selected.count)
+        var fallbackImagesByIndex: [Int: Data] = [:]
 
         for (index, item) in selected.enumerated() {
             guard let targetURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: index),
@@ -322,13 +324,14 @@ public enum WidgetPhotoCache {
                   let jpegData = compressedJPEGData(for: thumbnail) else {
                 continue
             }
-            try? jpegData.write(to: targetURL, options: .atomic)
+            try? jpegData.write(to: targetURL, options: [.atomic, .noFileProtection])
             let placement = placementByName[item.filename]
             let slotIndex = manifestItems.count
             if slotIndex != index, let compactURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: slotIndex) {
-                try? jpegData.write(to: compactURL, options: .atomic)
+                try? jpegData.write(to: compactURL, options: [.atomic, .noFileProtection])
                 try? fm.removeItem(at: targetURL)
             }
+            fallbackImagesByIndex[slotIndex] = jpegData
             manifestItems.append(
                 WidgetPhotoSlotMeta(
                     index: slotIndex,
@@ -357,12 +360,18 @@ public enum WidgetPhotoCache {
             if fm.fileExists(atPath: manifestURL.path) {
                 try? fm.removeItem(at: manifestURL)
             }
+            AppGroup.saveWidgetPhotosFallback(manifest: nil, imagesByIndex: [:], dayNumber: dayNumber)
             reloadWidgets()
             return
         }
 
         let manifest = WidgetPhotoManifest(totalCount: totalCount, items: manifestItems)
         writeManifest(manifest, to: manifestURL)
+        AppGroup.saveWidgetPhotosFallback(
+            manifest: manifest,
+            imagesByIndex: fallbackImagesByIndex,
+            dayNumber: dayNumber
+        )
         pruneOldDays(in: dir, keepingDayNumber: dayNumber)
         reloadWidgets()
     }
@@ -415,6 +424,7 @@ public enum WidgetPhotoCache {
         guard nextManifest != existingManifest else { return }
 
         writeManifest(nextManifest, to: manifestURL)
+        AppGroup.updateWidgetPhotosFallbackManifest(nextManifest, dayNumber: dayNumber)
         reloadWidgets()
     }
 
@@ -461,7 +471,7 @@ public enum WidgetPhotoCache {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(manifest) else { return }
-        try? data.write(to: url, options: .atomic)
+        try? data.write(to: url, options: [.atomic, .noFileProtection])
     }
 
     private static func removeCachedDayFiles(dayNumber: Int, in dir: URL) {
@@ -546,6 +556,8 @@ public enum WidgetPhotoCache {
 
     private static func reloadWidgets() {
         #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: "XiaoShiJiWidget")
+        WidgetCenter.shared.reloadTimelines(ofKind: "XiaoShiJiCalendarWidget")
         WidgetCenter.shared.reloadAllTimelines()
         #endif
     }

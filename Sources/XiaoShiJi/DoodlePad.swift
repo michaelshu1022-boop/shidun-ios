@@ -300,10 +300,13 @@ struct DoodlePad: View {
     // MARK: - 极轻手绘工具条
 
     private var toolbarStrip: some View {
-        VStack(alignment: .leading, spacing: style == .inlineGrug ? 4 : 6) {
+        let visibleTools: [PenTool] = style == .inlineGrug
+            ? [.pen, .pencil, .eraser]
+            : PenTool.allCases
+        return VStack(alignment: .leading, spacing: style == .inlineGrug ? 4 : 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(PenTool.allCases) { item in
+                    ForEach(visibleTools) { item in
                         toolChip(item)
                     }
                     Capsule()
@@ -334,11 +337,13 @@ struct DoodlePad: View {
                     .padding(.horizontal, 2)
 
                 HStack(spacing: 0) {
-                    iconButton("撤销", icon: .undo, enabled: undoAvailable) {
-                        performUndo()
-                    }
-                    iconButton("重做", icon: .redo, enabled: redoAvailable) {
-                        performRedo()
+                    if style != .inlineGrug {
+                        iconButton("撤销", icon: .undo, enabled: undoAvailable) {
+                            performUndo()
+                        }
+                        iconButton("重做", icon: .redo, enabled: redoAvailable) {
+                            performRedo()
+                        }
                     }
                     iconButton("清空", icon: .trash, enabled: !drawing.strokes.isEmpty) {
                         clearCanvas()

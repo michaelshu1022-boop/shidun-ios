@@ -418,30 +418,41 @@ private enum DoodlePreviewRenderCache {
     }
 }
 
-/// 把当日涂鸦存成轻量透明 PNG 放进 App Group，供大号桌面小组件展示（不给小组件引入 PencilKit/SwiftData）。
+/// 把当日涂鸦存成轻量透明 PNG 放进 App Group（同时写入共享 UserDefaults 兜底副本），供桌面小组件展示。
 @MainActor
 enum WidgetDoodleCache {
 
     static func sync(drawing: PKDrawing, dayNumber: Int) {
-        guard let url = AppGroup.widgetDoodleURL(dayNumber: dayNumber) else { return }
         let fm = FileManager.default
+        let fileURL = AppGroup.widgetDoodleURL(dayNumber: dayNumber)
 
         if drawing.strokes.isEmpty {
-            try? fm.removeItem(at: url)
+            if let fileURL {
+                try? fm.removeItem(at: fileURL)
+            }
+            AppGroup.saveWidgetDoodleFallback(nil, dayNumber: dayNumber)
             reloadWidgets()
             return
         }
 
         let bounds = drawing.bounds
-        guard bounds.width > 0.5, bounds.height > 0.5 else { return }
+        guard max(bounds.width, bounds.height) > 0.5 else { return }
         let insetBounds = bounds.insetBy(dx: -14, dy: -14)
-        let image = drawing.image(from: insetBounds, scale: 2.0)
-        guard let png = image.pngData() else { return }
 
-        let dir = url.deletingLastPathComponent()
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? png.write(to: url, options: .atomic)
-        pruneOldFiles(in: dir, keeping: url.lastPathComponent)
+        // 锁定浅色 Trait 渲染，避免暗黑模式下 PencilKit 自动反色导致小组件模板图失真
+        var rendered: UIImage?
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            rendered = drawing.image(from: insetBounds, scale: 2.0)
+        }
+        guard let png = rendered?.pngData(), !png.isEmpty else { return }
+
+        if let fileURL {
+            let dir = fileURL.deletingLastPathComponent()
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? png.write(to: fileURL, options: [.atomic, .noFileProtection])
+            pruneOldFiles(in: dir, keeping: fileURL.lastPathComponent)
+        }
+        AppGroup.saveWidgetDoodleFallback(png, dayNumber: dayNumber)
         reloadWidgets()
     }
 
@@ -459,6 +470,8 @@ enum WidgetDoodleCache {
 
     private static func reloadWidgets() {
         #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: "XiaoShiJiWidget")
+        WidgetCenter.shared.reloadTimelines(ofKind: "XiaoShiJiCalendarWidget")
         WidgetCenter.shared.reloadAllTimelines()
         #endif
     }

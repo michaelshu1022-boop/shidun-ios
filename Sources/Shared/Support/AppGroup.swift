@@ -9,24 +9,84 @@
 import Foundation
 
 public enum AppGroup {
-    /// 与 Resources/XiaoShiJi.entitlements 里的 application-groups 必须一致。
+    /// 与 Resources/XiaoShiJi.entitlements 里的默认 application-groups 保持一致。
     public static let identifier = "group.com.example.xiaoshiji"
 
-    /// 共享的磁盘目录，不存在时返回 nil（未配置 App Group 时的保守退化）。
-    public static var containerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+    private static let doodleFallbackKey = "xiaoshiji.widgetDoodleFallback.v1"
+    private static let photosFallbackKey = "xiaoshiji.widgetPhotosFallback.v1"
+
+    /// 候选 App Group 列表：自动兼容开发者在 Xcode 真机签名时自定义的 Bundle ID 对应 `group.<bundleID>` 与默认 `group.com.example.xiaoshiji`。
+    public static var candidateIdentifiers: [String] {
+        var list: [String] = []
+        if let configured = Bundle.main.object(forInfoDictionaryKey: "XiaoShiJiAppGroupIdentifier") as? String {
+            let trimmed = configured.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                list.append(trimmed)
+            }
+        }
+        if let base = baseBundleIdentifier {
+            let derived = "group.\(base)"
+            if !list.contains(derived) {
+                list.append(derived)
+            }
+            let derivedShared = "group.\(base).shared"
+            if !list.contains(derivedShared) {
+                list.append(derivedShared)
+            }
+        }
+        if !list.contains(identifier) {
+            list.append(identifier)
+        }
+        return list
     }
 
-    /// 共享的 UserDefaults（小组件读今日语录、读偏好都用它）。
+    /// 实际生效的 App Group 标识（优先返回系统真正授权了共享容器的那一个）。
+    public static var activeIdentifier: String {
+        let fm = FileManager.default
+        for candidate in candidateIdentifiers {
+            if fm.containerURL(forSecurityApplicationGroupIdentifier: candidate) != nil {
+                return candidate
+            }
+        }
+        return identifier
+    }
+
+    /// 共享的磁盘目录，自动遍历候选 App Group，不存在时返回 nil。
+    public static var containerURL: URL? {
+        let fm = FileManager.default
+        for candidate in candidateIdentifiers {
+            if let url = fm.containerURL(forSecurityApplicationGroupIdentifier: candidate) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    /// 共享的 UserDefaults（小组件读今日语录、读偏好、兜底读照片与涂鸦都用它）。
     /// 仅在 App Group 容器真正可用时才使用 suiteName，避免无权限时写入被静默丢弃。
     public static var defaults: UserDefaults {
-        if containerURL != nil, let shared = UserDefaults(suiteName: identifier) {
+        if containerURL != nil, let shared = UserDefaults(suiteName: activeIdentifier) {
             return shared
         }
         return .standard
     }
 
-    /// 共享给大号桌面小组件展示的今日涂鸦轻量 PNG 路径（不把 SwiftData/PencilKit 拖进小组件）。
+    /// 主 App 与 Widget Extension 共享的基础 Bundle ID（在小组件进程里自动剥离 `.widget` / `.XiaoShiJiWidget` 后缀）。
+    private static var baseBundleIdentifier: String? {
+        guard let raw = Bundle.main.bundleIdentifier, !raw.isEmpty else { return nil }
+        let lower = raw.lowercased()
+        let suffixes = [".xiaoshijiwidget", ".widget"]
+        for suffix in suffixes {
+            if lower.hasSuffix(suffix) {
+                let endIdx = raw.index(raw.endIndex, offsetBy: -suffix.count)
+                let base = String(raw[..<endIdx])
+                if !base.isEmpty { return base }
+            }
+        }
+        return raw
+    }
+
+    /// 共享给桌面小组件展示的今日涂鸦轻量 PNG 路径（不把 SwiftData/PencilKit 拖进小组件）。
     public static func widgetDoodleURL(dayNumber: Int) -> URL? {
         guard let base = containerURL else { return nil }
         return base
@@ -59,6 +119,95 @@ public enum AppGroup {
         return base
             .appendingPathComponent("WidgetPhotos", isDirectory: true)
             .appendingPathComponent("day-\(dayNumber)-manifest.json")
+    }
+
+    // MARK: - UserDefaults 双通道兜底（防止真机文件保护属性导致 chronod 读盘失败）
+
+    private struct WidgetDoodleFallbackPayload: Codable, Sendable {
+        let dayNumber: Int
+        let pngData: Data
+    }
+
+    private struct WidgetPhotosFallbackPayload: Codable, Sendable {
+        let dayNumber: Int
+        let manifest: WidgetPhotoManifest
+        let imagesByIndex: [Int: Data]
+    }
+
+    /// 写入或清空当日涂鸦 PNG 的共享 UserDefaults 兜底副本（仅保留最新一天，体积约 15–50KB）。
+    public static func saveWidgetDoodleFallback(_ pngData: Data?, dayNumber: Int) {
+        guard containerURL != nil else { return }
+        if let pngData, !pngData.isEmpty {
+            let payload = WidgetDoodleFallbackPayload(dayNumber: dayNumber, pngData: pngData)
+            if let encoded = try? JSONEncoder().encode(payload) {
+                defaults.set(encoded, forKey: doodleFallbackKey)
+            }
+        } else if let existingData = defaults.data(forKey: doodleFallbackKey),
+                  let existing = try? JSONDecoder().decode(WidgetDoodleFallbackPayload.self, from: existingData),
+                  existing.dayNumber == dayNumber {
+            defaults.removeObject(forKey: doodleFallbackKey)
+        }
+    }
+
+    /// 读取指定日期的涂鸦 PNG 兜底副本。
+    public static func loadWidgetDoodleFallback(dayNumber: Int) -> Data? {
+        guard let raw = defaults.data(forKey: doodleFallbackKey),
+              let payload = try? JSONDecoder().decode(WidgetDoodleFallbackPayload.self, from: raw),
+              payload.dayNumber == dayNumber else {
+            return nil
+        }
+        return payload.pngData
+    }
+
+    /// 写入或清空当日多图（清单 + JPEG 字节）的共享 UserDefaults 兜底副本（仅保留最新一天，总量 ≤ 180KB）。
+    public static func saveWidgetPhotosFallback(
+        manifest: WidgetPhotoManifest?,
+        imagesByIndex: [Int: Data],
+        dayNumber: Int
+    ) {
+        guard containerURL != nil else { return }
+        if let manifest, !manifest.items.isEmpty, !imagesByIndex.isEmpty {
+            let payload = WidgetPhotosFallbackPayload(
+                dayNumber: dayNumber,
+                manifest: manifest,
+                imagesByIndex: imagesByIndex
+            )
+            if let encoded = try? JSONEncoder().encode(payload) {
+                defaults.set(encoded, forKey: photosFallbackKey)
+            }
+        } else if let existingData = defaults.data(forKey: photosFallbackKey),
+                  let existing = try? JSONDecoder().decode(WidgetPhotosFallbackPayload.self, from: existingData),
+                  existing.dayNumber == dayNumber {
+            defaults.removeObject(forKey: photosFallbackKey)
+        }
+    }
+
+    /// 仅更新已存多图兜底副本中的排布清单（用于拖拽/散落/收拢后同步）。
+    public static func updateWidgetPhotosFallbackManifest(_ manifest: WidgetPhotoManifest, dayNumber: Int) {
+        guard containerURL != nil,
+              let raw = defaults.data(forKey: photosFallbackKey),
+              let existing = try? JSONDecoder().decode(WidgetPhotosFallbackPayload.self, from: raw),
+              existing.dayNumber == dayNumber else {
+            return
+        }
+        let updated = WidgetPhotosFallbackPayload(
+            dayNumber: dayNumber,
+            manifest: manifest,
+            imagesByIndex: existing.imagesByIndex
+        )
+        if let encoded = try? JSONEncoder().encode(updated) {
+            defaults.set(encoded, forKey: photosFallbackKey)
+        }
+    }
+
+    /// 读取指定日期的多图兜底副本（清单 + 槽位索引对应的 JPEG 字节）。
+    public static func loadWidgetPhotosFallback(dayNumber: Int) -> (manifest: WidgetPhotoManifest, imagesByIndex: [Int: Data])? {
+        guard let raw = defaults.data(forKey: photosFallbackKey),
+              let payload = try? JSONDecoder().decode(WidgetPhotosFallbackPayload.self, from: raw),
+              payload.dayNumber == dayNumber else {
+            return nil
+        }
+        return (payload.manifest, payload.imagesByIndex)
     }
 }
 
@@ -156,7 +305,7 @@ public enum JournalCalendarIndex {
         if let fileURL = indexFileURL {
             let parent = fileURL.deletingLastPathComponent()
             try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-            try? data.write(to: fileURL, options: .atomic)
+            try? data.write(to: fileURL, options: [.atomic, .noFileProtection])
         }
     }
 

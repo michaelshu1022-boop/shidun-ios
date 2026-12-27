@@ -23,6 +23,7 @@ import WidgetKit
 // MARK: - 时间线条目
 
 struct WidgetPhotoSlot: Hashable, Sendable {
+    let slotIndex: Int
     let path: String
     let normX: Double
     let normY: Double
@@ -168,6 +169,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
                 }
                 slots.append(
                     WidgetPhotoSlot(
+                        slotIndex: item.index,
                         path: photoURL.path,
                         normX: item.normX,
                         normY: item.normY,
@@ -187,7 +189,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
             if let url = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: idx),
                fm.fileExists(atPath: url.path) {
                 indexedSlots.append(
-                    WidgetPhotoSlot(path: url.path, normX: 0, normY: 0, angle: 0, isScattered: false)
+                    WidgetPhotoSlot(slotIndex: idx, path: url.path, normX: 0, normY: 0, angle: 0, isScattered: false)
                 )
             }
         }
@@ -198,8 +200,28 @@ struct WisdomProvider: AppIntentTimelineProvider {
         // 兼容旧版单图缓存 `day-<N>.jpg`
         if let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
            fm.fileExists(atPath: legacyURL.path) {
-            let slot = WidgetPhotoSlot(path: legacyURL.path, normX: 0, normY: 0, angle: 0, isScattered: false)
+            let slot = WidgetPhotoSlot(slotIndex: 0, path: legacyURL.path, normX: 0, normY: 0, angle: 0, isScattered: false)
             return ([slot], 1)
+        }
+
+        // 双通道兜底：共享 UserDefaults 多图副本（规避文件保护或目录延迟）
+        if let fallback = AppGroup.loadWidgetPhotosFallback(dayNumber: dayNumber) {
+            let slots: [WidgetPhotoSlot] = fallback.manifest.items
+                .prefix(AppGroup.maxWidgetPhotosPerDay)
+                .compactMap { item in
+                    guard fallback.imagesByIndex[item.index] != nil else { return nil }
+                    return WidgetPhotoSlot(
+                        slotIndex: item.index,
+                        path: "",
+                        normX: item.normX,
+                        normY: item.normY,
+                        angle: item.angle,
+                        isScattered: item.isScattered
+                    )
+                }
+            if !slots.isEmpty {
+                return (slots, max(fallback.manifest.totalCount, slots.count))
+            }
         }
 
         return ([], 0)
@@ -558,47 +580,161 @@ struct XiaoShiJiWidgetEntryView: View {
     // MARK: 1. 桌面小号（.systemSmall）
 
     private var smallWidgetView: some View {
-        ZStack {
+        let photoItems = entry.showsDoodle ? loadPhotoItems() : []
+        let doodleImage = entry.showsDoodle ? loadDoodleImage() : nil
+        let hasVisual = !photoItems.isEmpty || doodleImage != nil
+        let photoTilt = Self.polaroidTiltDegrees(for: entry.dayNumber)
+
+        return ZStack {
             palette.background
             PaperGrain(color: palette.grain, density: 36)
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text(entry.text)
-                    .font(GrugFont.widgetSmall)
-                    .lineSpacing(GrugFont.lineSpacing(for: .widgetSmall))
-                    .tracking(GrugFont.tracking(for: .widgetSmall))
-                    .foregroundStyle(palette.ink)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(5)
-                    .minimumScaleFactor(0.76)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Spacer(minLength: 4)
-
-                SketchUnderline(seed: 1.3)
-                    .stroke(
-                        palette.ink.opacity(0.36),
-                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
+            if hasVisual {
+                VStack(alignment: .leading, spacing: 6) {
+                    smallVisualStage(
+                        photos: photoItems,
+                        doodle: doodleImage,
+                        photoTilt: photoTilt
                     )
-                    .frame(width: 44, height: 5)
-                    .accessibilityHidden(true)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 62)
 
-                HStack(spacing: 4) {
-                    GrugDailyDoodleIcon(dayNumber: entry.dayNumber, size: 12, lineWidth: 1.2)
-                        .foregroundStyle(palette.soft)
-                        .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
+                    Text(entry.text)
+                        .font(GrugFont.fixed(size: 13.5))
+                        .lineSpacing(3)
+                        .foregroundStyle(palette.ink)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.82)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Spacer(minLength: 0)
+
+                    HStack(spacing: 4) {
+                        GrugDailyDoodleIcon(dayNumber: entry.dayNumber, size: 11.5, lineWidth: 1.2)
+                            .foregroundStyle(palette.soft)
+                            .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
+                            .accessibilityHidden(true)
+
+                        Text("小石记 · \(entry.dotDateLabel)")
+                            .font(GrugFont.micro)
+                            .foregroundStyle(palette.soft)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(14)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(entry.text)
+                        .font(GrugFont.widgetSmall)
+                        .lineSpacing(GrugFont.lineSpacing(for: .widgetSmall))
+                        .tracking(GrugFont.tracking(for: .widgetSmall))
+                        .foregroundStyle(palette.ink)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(5)
+                        .minimumScaleFactor(0.76)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Spacer(minLength: 4)
+
+                    SketchUnderline(seed: 1.3)
+                        .stroke(
+                            palette.ink.opacity(0.36),
+                            style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
+                        )
+                        .frame(width: 44, height: 5)
                         .accessibilityHidden(true)
 
-                    Text("小石记 · \(entry.dotDateLabel)")
-                        .font(GrugFont.micro)
-                        .foregroundStyle(palette.soft)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        GrugDailyDoodleIcon(dayNumber: entry.dayNumber, size: 12, lineWidth: 1.2)
+                            .foregroundStyle(palette.soft)
+                            .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
+                            .accessibilityHidden(true)
+
+                        Text("小石记 · \(entry.dotDateLabel)")
+                            .font(GrugFont.micro)
+                            .foregroundStyle(palette.soft)
+                            .lineLimit(1)
+                    }
                 }
+                .padding(16)
             }
-            .padding(16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(for: .widget) { palette.background }
+    }
+
+    @ViewBuilder
+    private func smallVisualStage(
+        photos: [LoadedWidgetPhoto],
+        doodle: Image?,
+        photoTilt: Double
+    ) -> some View {
+        if photos.count >= 2 {
+            let visible = Array(photos.suffix(2))
+            ZStack {
+                ForEach(Array(visible.enumerated()), id: \.offset) { idx, item in
+                    WidgetPolaroidPhoto(
+                        image: item.image,
+                        palette: palette,
+                        dayNumber: entry.dayNumber,
+                        width: 48,
+                        height: 52,
+                        tiltDegrees: idx == 0 ? -9.0 : 7.0,
+                        isCompact: true,
+                        seedOffset: idx + 1,
+                        showTape: idx == visible.count - 1
+                    )
+                    .offset(x: idx == 0 ? -16 : 16, y: idx == 0 ? 2 : -1)
+                }
+
+                if let doodle {
+                    doodle
+                        .renderingMode(.template)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .foregroundStyle(palette.ink.opacity(0.88))
+                        .frame(width: 34, height: 34)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .accessibilityHidden(true)
+                }
+            }
+        } else if let photo = photos.first?.image {
+            HStack(alignment: .center, spacing: 8) {
+                WidgetPolaroidPhoto(
+                    image: photo,
+                    palette: palette,
+                    dayNumber: entry.dayNumber,
+                    width: 52,
+                    height: 56,
+                    tiltDegrees: photoTilt,
+                    isCompact: true
+                )
+
+                if let doodle {
+                    doodle
+                        .renderingMode(.template)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .foregroundStyle(palette.ink)
+                        .frame(maxWidth: .infinity, maxHeight: 54)
+                        .accessibilityHidden(true)
+                } else {
+                    Spacer(minLength: 0)
+                }
+            }
+        } else if let doodle {
+            doodle
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .foregroundStyle(palette.ink)
+                .frame(maxWidth: .infinity, maxHeight: 58)
+                .accessibilityHidden(true)
+        }
     }
 
     // MARK: 2. 桌面中号（.systemMedium）
@@ -1099,19 +1235,46 @@ struct XiaoShiJiWidgetEntryView: View {
     }
 
     private func loadDoodleImage() -> Image? {
-        guard let path = entry.doodlePath,
-              let uiImage = UIImage(contentsOfFile: path) else {
-            return nil
+        if let path = entry.doodlePath, !path.isEmpty,
+           let uiImage = UIImage(contentsOfFile: path) {
+            return Image(uiImage: uiImage)
         }
-        return Image(uiImage: uiImage)
+        if let data = AppGroup.loadWidgetDoodleFallback(dayNumber: entry.dayNumber),
+           let uiImage = UIImage(data: data) {
+            return Image(uiImage: uiImage)
+        }
+        return nil
     }
 
     private func loadPhotoItems() -> [LoadedWidgetPhoto] {
+        var fallbackCache: [Int: Data]? = nil
         var result: [LoadedWidgetPhoto] = []
         result.reserveCapacity(entry.photoSlots.count)
         for slot in entry.photoSlots {
-            if let uiImage = UIImage(contentsOfFile: slot.path) {
+            if !slot.path.isEmpty, let uiImage = UIImage(contentsOfFile: slot.path) {
                 result.append(LoadedWidgetPhoto(slot: slot, image: Image(uiImage: uiImage)))
+                continue
+            }
+            if fallbackCache == nil {
+                fallbackCache = AppGroup.loadWidgetPhotosFallback(dayNumber: entry.dayNumber)?.imagesByIndex ?? [:]
+            }
+            if let data = fallbackCache?[slot.slotIndex], let uiImage = UIImage(data: data) {
+                result.append(LoadedWidgetPhoto(slot: slot, image: Image(uiImage: uiImage)))
+            }
+        }
+        if result.isEmpty, let fallback = AppGroup.loadWidgetPhotosFallback(dayNumber: entry.dayNumber) {
+            for item in fallback.manifest.items.prefix(AppGroup.maxWidgetPhotosPerDay) {
+                if let data = fallback.imagesByIndex[item.index], let uiImage = UIImage(data: data) {
+                    let slot = WidgetPhotoSlot(
+                        slotIndex: item.index,
+                        path: "",
+                        normX: item.normX,
+                        normY: item.normY,
+                        angle: item.angle,
+                        isScattered: item.isScattered
+                    )
+                    result.append(LoadedWidgetPhoto(slot: slot, image: Image(uiImage: uiImage)))
+                }
             }
         }
         return result

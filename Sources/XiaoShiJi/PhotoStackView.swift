@@ -387,7 +387,7 @@ public struct PhotoStackView: View {
 
     private var cornerMicroControls: some View {
         let showsGatherButton = isScattered || isGathering
-        return HStack(spacing: 6) {
+        return Group {
             if showsGatherButton {
                 Button {
                     gatherAllToCenterStack()
@@ -424,40 +424,6 @@ public struct PhotoStackView: View {
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.88)))
                 .accessibilityLabel("一键磁吸收拢所有照片为一叠")
             }
-
-            Button {
-                if let top = zOrderedFilenames.first {
-                    openViewer(for: top)
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    GrugIcon(.photo, size: 13, lineWidth: 1.55)
-                    Text("\(filenames.count)张")
-                        .font(GrugFont.fixed(size: 11))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-                .foregroundStyle(palette.ink.opacity(0.84))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .frame(minHeight: 32)
-                .background(
-                    SketchFrame(wobble: 1.55, seed: 6.7)
-                        .fill(palette.card.opacity(0.86))
-                )
-                .overlay(
-                    SketchBorder(
-                        color: palette.ink.opacity(0.36),
-                        lineWidth: 1.3,
-                        wobble: 1.55,
-                        seed: 6.7
-                    )
-                )
-                .rotationEffect(.degrees(1.1))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.grugPress)
-            .accessibilityLabel("全屏查看与管理今日照片")
         }
         .animation(
             reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.36, dampingFraction: 0.72),

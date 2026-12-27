@@ -239,6 +239,7 @@ struct TodayScreen: View {
         }
         .onDisappear {
             flushPendingDoodleSyncIfNeeded()
+            syncTodayWidgets()
             cancelTransientTasks()
             speaker.stop()
         }
@@ -248,6 +249,7 @@ struct TodayScreen: View {
                 Task { await syncRemindersIfEnabled() }
             } else {
                 flushPendingDoodleSyncIfNeeded()
+                syncTodayWidgets()
             }
         }
         .onChange(of: pickedPhotoItems) { _, newItems in
@@ -358,19 +360,6 @@ struct TodayScreen: View {
                     .disabled(!canUndoDoodle)
                     .accessibilityLabel("撤销上一笔")
 
-                    PhotosPicker(
-                        selection: $pickedPhotoItems,
-                        maxSelectionCount: 6,
-                        matching: .images
-                    ) {
-                        GrugIcon(.photo, size: 19, lineWidth: 1.65)
-                            .foregroundStyle(palette.ink.opacity(0.86))
-                            .frame(width: 42, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.grugPress)
-                    .accessibilityLabel("给这一天贴照片")
-
                     Button {
                         finishDoodling()
                     } label: {
@@ -382,17 +371,6 @@ struct TodayScreen: View {
                     .buttonStyle(.grugPress)
                     .accessibilityLabel("画好了，退出涂鸦")
                 } else {
-                    Button {
-                        enterDoodling()
-                    } label: {
-                        GrugIcon(.pen, size: 18.5, lineWidth: 1.7)
-                            .foregroundStyle(palette.ink.opacity(0.86))
-                            .frame(width: 42, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.grugPress)
-                    .accessibilityLabel("在这一天纸面上随手涂鸦")
-
                     PhotosPicker(
                         selection: $pickedPhotoItems,
                         maxSelectionCount: 6,
@@ -407,7 +385,7 @@ struct TodayScreen: View {
                     .accessibilityLabel("给这一天贴照片")
                 }
 
-                // 最右侧固定：复刻 Grug 截图右上角手绘涂黑圆点，轻点展开 10 套纸色与小石偏好
+                // 最右侧固定：复刻 Grug 截图右上角手绘涂黑圆点，轻点展开 10 套纸色与每日提醒
                 Button {
                     if reduceMotion {
                         showPalettePicker.toggle()
@@ -433,16 +411,16 @@ struct TodayScreen: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
-                .accessibilityLabel(showPalettePicker ? "收起纸面与偏好面板" : "切换纸面颜色与偏好")
+                .accessibilityLabel(showPalettePicker ? "收起纸面颜色面板" : "切换纸面颜色与每日提醒")
                 .accessibilityAddTraits(showPalettePicker ? .isSelected : [])
             }
         }
     }
 
-    // MARK: - 10 套手绘纸色圆点快切条 + 轻量偏好条
+    // MARK: - 10 套手绘纸色圆点快切条
 
     private var surfacePickerBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Array(PaperSurface.allCases.enumerated()), id: \.element.id) { idx, surface in
@@ -496,78 +474,32 @@ struct TodayScreen: View {
                 .padding(.top, 6)
             }
 
-            SketchUnderline(seed: 5.4)
-                .stroke(palette.ink.opacity(0.14), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
-                .frame(height: 3)
-                .padding(.horizontal, 10)
-
-            // 轻量手绘偏好快捷条（每日提醒 / 手绘状态栏 / 重温开屏）
-            HStack(spacing: 8) {
+            HStack {
                 Button {
                     showPalettePicker = false
                     showReminderSheet = true
                 } label: {
                     HStack(spacing: 4) {
                         GrugIcon(.bell, size: 13, lineWidth: 1.55)
-                        Text("每日提醒")
+                        Text(preferences.reminderEnabled ? "每日提醒 · 已开" : "每日提醒")
                             .font(GrugFont.micro)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(palette.ink.opacity(0.84))
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(
                         SketchFrame(wobble: 1.1, seed: 1.9)
-                            .stroke(palette.ink.opacity(0.24), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-                    )
-                }
-                .buttonStyle(.grugPress)
-
-                Button {
-                    preferences.usesHandDrawnStatusBar.toggle()
-                    if preferences.hapticsEnabled {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        GrugIcon(preferences.usesHandDrawnStatusBar ? .check : .pen, size: 12, lineWidth: 1.55)
-                        Text("手绘状态栏")
-                            .font(GrugFont.micro)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(preferences.usesHandDrawnStatusBar ? palette.ink : palette.soft)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(
-                        SketchFrame(wobble: 1.1, seed: 3.3)
                             .stroke(
-                                preferences.usesHandDrawnStatusBar ? palette.seal.opacity(0.55) : palette.ink.opacity(0.20),
-                                style: StrokeStyle(lineWidth: 1.15, lineCap: .round)
+                                preferences.reminderEnabled ? palette.seal.opacity(0.55) : palette.ink.opacity(0.22),
+                                style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
                             )
                     )
                 }
                 .buttonStyle(.grugPress)
 
                 Spacer(minLength: 0)
-
-                Button {
-                    showPalettePicker = false
-                    replayWelcome()
-                } label: {
-                    HStack(spacing: 4) {
-                        GrugIcon(.sunrise, size: 13, lineWidth: 1.5)
-                        Text("重温开屏")
-                            .font(GrugFont.micro)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(palette.soft.opacity(0.88))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                }
-                .buttonStyle(.grugPress)
             }
             .padding(.horizontal, 8)
             .padding(.bottom, 6)
@@ -623,7 +555,7 @@ struct TodayScreen: View {
     // MARK: - 2. 上半屏开放统一创作舞台（自适应大画布 + 涂鸦 / 摆图直觉双态）
 
     private var showStageModeCapsule: Bool {
-        hasPhotos || isDoodling
+        hasPhotos
     }
 
     private func creativeStage(stageHeight: CGFloat) -> some View {
@@ -1296,16 +1228,6 @@ struct TodayScreen: View {
         showShareSheet = true
     }
 
-    private func replayWelcome() {
-        if reduceMotion {
-            preferences.hasFinishedFirstRun = false
-        } else {
-            withAnimation(.easeInOut(duration: 0.52)) {
-                preferences.hasFinishedFirstRun = false
-            }
-        }
-    }
-
     private func copyActiveWisdom() {
         UIPasteboard.general.string = activeWisdom.text
         if preferences.hapticsEnabled {
@@ -1351,7 +1273,7 @@ struct TodayScreen: View {
     private func scheduleDoodleSideEffectsSync(dayNumber: Int) {
         doodleSyncTask?.cancel()
         doodleSyncTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(450))
+            try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
             doodleSyncTask = nil
             let repo = WisdomRepository(context: modelContext, daily: daily)
@@ -1373,6 +1295,20 @@ struct TodayScreen: View {
             WidgetDoodleCache.sync(drawing: activeDrawing, dayNumber: activeDayNumber)
         }
         reloadHistoryStrip()
+    }
+
+    /// 统一同步今日的照片、涂鸦与日历索引至桌面小组件（启动、切后台与回前台时兜底执行）。
+    private func syncTodayWidgets() {
+        let repo = WisdomRepository(context: modelContext, daily: daily)
+        let todayNum = todayDayNumber
+        if isViewingToday {
+            WidgetPhotoCache.sync(filenames: activePhotoFilenames, dayNumber: todayNum)
+            WidgetDoodleCache.sync(drawing: activeDrawing, dayNumber: todayNum)
+        } else if let todayRecord = repo.record(forDay: todayNum) {
+            WidgetPhotoCache.sync(filenames: todayRecord.photoFilenames, dayNumber: todayNum)
+            WidgetDoodleCache.sync(drawing: todayRecord.drawing, dayNumber: todayNum)
+        }
+        repo.syncCalendarIndex()
     }
 
     private func scheduleStripPulseRelease(for dayNumber: Int) {
@@ -1501,6 +1437,7 @@ struct TodayScreen: View {
             selectJournalDate(now, logIfToday: true)
         } else {
             reloadHistoryStrip()
+            syncTodayWidgets()
         }
     }
 
@@ -1610,6 +1547,7 @@ struct TodayScreen: View {
         if logIfToday {
             if targetDayNumber == todayDayNumber {
                 WidgetPhotoCache.sync(filenames: nextPhotos, dayNumber: targetDayNumber)
+                WidgetDoodleCache.sync(drawing: nextDrawing, dayNumber: targetDayNumber)
             }
             repo.syncCalendarIndex()
         }
