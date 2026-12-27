@@ -246,10 +246,16 @@ struct TodayScreen: View {
             speaker.stop()
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active {
+            switch newPhase {
+            case .active:
                 handleForegroundRefresh()
                 Task { await syncRemindersIfEnabled() }
-            } else {
+            case .inactive:
+                flushPendingDoodleSyncIfNeeded()
+            case .background:
+                flushPendingDoodleSyncIfNeeded()
+                syncTodayWidgets()
+            @unknown default:
                 flushPendingDoodleSyncIfNeeded()
                 syncTodayWidgets()
             }
@@ -636,7 +642,7 @@ struct TodayScreen: View {
                     onSave: { record, newDrawing in
                         activeDrawing = newDrawing
                         let repo = WisdomRepository(context: modelContext, daily: daily)
-                        repo.setDoodle(newDrawing, on: record)
+                        repo.setDoodle(newDrawing, on: record, syncCalendar: false)
                         scheduleDoodleSideEffectsSync(dayNumber: record.dayNumber)
                     },
                     onUndoStateChange: { canUndo in
@@ -819,7 +825,8 @@ struct TodayScreen: View {
                     .drawHint,
                     loopMode: .loop,
                     speed: 0.72,
-                    tintColor: palette.soft.opacity(0.74)
+                    tintColor: palette.soft.opacity(0.74),
+                    isPaused: isDoodling || isDraggingPhoto
                 )
                 .frame(width: 66, height: 66)
                 .allowsHitTesting(false)
@@ -1051,7 +1058,6 @@ struct TodayScreen: View {
             if let target = ensureActiveRecord() {
                 let repo = WisdomRepository(context: modelContext, daily: daily)
                 repo.setNote(trimmed, on: target)
-                repo.syncCalendarIndex()
                 reloadHistoryStrip()
                 NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
             }
@@ -1230,7 +1236,8 @@ struct TodayScreen: View {
                     .sunrise,
                     loopMode: .loop,
                     speed: 0.68,
-                    tintColor: palette.soft.opacity(0.65)
+                    tintColor: palette.soft.opacity(0.65),
+                    isPaused: isDoodling || isDraggingPhoto
                 )
                 .frame(width: 24, height: 14)
                 .allowsHitTesting(false)
@@ -1417,40 +1424,56 @@ struct TodayScreen: View {
             return
         }
 
-        let repo = WisdomRepository(context: modelContext, daily: daily)
-        var addedCount = 0
-        for data in dataList {
-            if let filename = JournalPhotoStore.save(imageData: data, dayNumber: record.dayNumber) {
-                repo.addPhoto(filename: filename, to: record)
-                addedCount += 1
+        let targetDay = record.dayNumber
+        Task { @MainActor in
+            var savedFilenames: [String] = []
+            savedFilenames.reserveCapacity(dataList.count)
+            for data in dataList {
+                if let filename = await JournalPhotoStore.saveAsync(imageData: data, dayNumber: targetDay) {
+                    savedFilenames.append(filename)
+                }
             }
-        }
 
-        guard addedCount > 0 else {
-            showToast("这张图片没读出来，换一张试试。", icon: .close, isError: true)
-            return
-        }
-
-        repo.syncCalendarIndex()
-        let updatedFilenames = record.photoFilenames
-        WidgetPhotoCache.sync(filenames: updatedFilenames, dayNumber: record.dayNumber)
-        let apply = {
-            isDoodling = false
-            isDraggingPhoto = false
-            activePhotoFilenames = updatedFilenames
-        }
-        if reduceMotion {
-            apply()
-        } else {
-            withAnimation(slowPanelSpring) {
-                apply()
+            guard !savedFilenames.isEmpty else {
+                showToast("这张图片没读出来，换一张试试。", icon: .close, isError: true)
+                return
             }
-        }
 
-        reloadHistoryStrip()
-        triggerStageSparkle()
-        if preferences.hapticsEnabled {
-            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            let repo = WisdomRepository(context: modelContext, daily: daily)
+            guard let targetRecord = repo.record(forDay: targetDay) ?? (activeDayNumber == targetDay ? ensureActiveRecord() : nil) else {
+                return
+            }
+
+            for filename in savedFilenames {
+                repo.addPhoto(filename: filename, to: targetRecord, syncCalendar: false)
+            }
+            repo.syncCalendarIndex()
+
+            let updatedFilenames = targetRecord.photoFilenames
+            if targetDay == todayDayNumber {
+                WidgetPhotoCache.sync(filenames: updatedFilenames, dayNumber: targetDay)
+            }
+
+            if activeDayNumber == targetDay {
+                let apply = {
+                    isDoodling = false
+                    isDraggingPhoto = false
+                    activePhotoFilenames = updatedFilenames
+                }
+                if reduceMotion {
+                    apply()
+                } else {
+                    withAnimation(slowPanelSpring) {
+                        apply()
+                    }
+                }
+                triggerStageSparkle()
+            }
+
+            reloadHistoryStrip()
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            }
         }
     }
 
@@ -1458,10 +1481,12 @@ struct TodayScreen: View {
         JournalPhotoStore.delete(filename: filename, dayNumber: activeDayNumber)
         let repo = WisdomRepository(context: modelContext, daily: daily)
         if let record = activeRecord {
-            repo.removePhoto(filename: filename, from: record)
+            repo.removePhoto(filename: filename, from: record, syncCalendar: false)
             repo.syncCalendarIndex()
             let updated = record.photoFilenames
-            WidgetPhotoCache.sync(filenames: updated, dayNumber: record.dayNumber)
+            if record.dayNumber == todayDayNumber {
+                WidgetPhotoCache.sync(filenames: updated, dayNumber: record.dayNumber)
+            }
             let apply = {
                 if updated.isEmpty {
                     isDraggingPhoto = false
@@ -1480,8 +1505,10 @@ struct TodayScreen: View {
     private func reorderPhotos(_ filenames: [String]) {
         let repo = WisdomRepository(context: modelContext, daily: daily)
         if let record = activeRecord {
-            repo.reorderPhotos(filenames, on: record)
-            WidgetPhotoCache.sync(filenames: filenames, dayNumber: record.dayNumber)
+            repo.reorderPhotos(filenames, on: record, syncCalendar: false)
+            if record.dayNumber == todayDayNumber {
+                WidgetPhotoCache.sync(filenames: filenames, dayNumber: record.dayNumber)
+            }
         }
         activePhotoFilenames = filenames
     }
@@ -1507,7 +1534,6 @@ struct TodayScreen: View {
             selectJournalDate(now, logIfToday: true)
         } else {
             reloadHistoryStrip()
-            syncTodayWidgets()
         }
     }
 

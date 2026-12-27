@@ -11,7 +11,10 @@
 //
 
 import Foundation
+import ImageIO
+import OSLog
 import UIKit
+import UniformTypeIdentifiers
 #if canImport(WidgetKit)
 import WidgetKit
 #endif
@@ -45,6 +48,149 @@ public struct PhotoCanvasPlacement: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: - 串行后台小组件导出队列（不阻塞主线程，且切后台时自动申请执行保护）
+
+enum WidgetExportQueue {
+    private static let queue = DispatchQueue(
+        label: "com.example.xiaoshiji.widgetExport",
+        qos: .utility
+    )
+
+    @MainActor
+    private final class BackgroundTaskToken: Sendable {
+        private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+        init(name: String) {
+            start(name: name)
+        }
+
+        private func start(name: String) {
+            identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+                Task { @MainActor in
+                    self?.end()
+                }
+            }
+        }
+
+        func end() {
+            guard identifier != .invalid else { return }
+            let id = identifier
+            identifier = .invalid
+            UIApplication.shared.endBackgroundTask(id)
+        }
+    }
+
+    @MainActor
+    static func enqueue(
+        name: String = "XiaoShiJiWidgetExport",
+        reloadImmediate: Bool = true,
+        work: @escaping @Sendable () -> Void
+    ) {
+        let token = BackgroundTaskToken(name: name)
+        queue.async {
+            work()
+            Task { @MainActor in
+                #if canImport(WidgetKit)
+                WidgetReloadScheduler.scheduleReload(immediate: reloadImmediate)
+                #endif
+                token.end()
+            }
+        }
+    }
+}
+
+// MARK: - 纯 ImageIO 后台安全降采样与编解码工具
+
+enum ImageIOProcessor {
+    /// 直接从二进制流按目标最长边生成缩略图 CGImage（绝不把 48MP 原图完整解压进内存）。
+    static func downsampleCGImage(from data: Data, maxLongSide: CGFloat) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return thumbnailCGImage(from: source, maxLongSide: maxLongSide)
+    }
+
+    /// 直接从磁盘文件按目标最长边生成缩略图 CGImage（零 UIImage 完整解码开销）。
+    static func downsampleCGImage(from url: URL, maxLongSide: CGFloat) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return thumbnailCGImage(from: source, maxLongSide: maxLongSide)
+    }
+
+    private static func thumbnailCGImage(from source: CGImageSource, maxLongSide: CGFloat) -> CGImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, Int(maxLongSide.rounded())),
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// 将含透明通道的图片铺底到白纸上再编码 JPEG，避免 PNG 截图出现黑底。
+    static func flattenAlphaIfNeeded(_ cgImage: CGImage) -> CGImage {
+        switch cgImage.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast:
+            return cgImage
+        default:
+            break
+        }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return cgImage }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        guard let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            return cgImage
+        }
+        ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage() ?? cgImage
+    }
+
+    /// 纯 ImageIO 线程安全 JPEG 编码。
+    static func encodeJPEG(_ cgImage: CGImage, quality: CGFloat) -> Data? {
+        let opaque = flattenAlphaIfNeeded(cgImage)
+        let buffer = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            buffer as CFMutableData,
+            UTType.jpeg.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: quality
+        ]
+        CGImageDestinationAddImage(dest, opaque, options as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return buffer as Data
+    }
+
+    /// 纯 ImageIO 线程安全透明 PNG 编码（供涂鸦导出使用）。
+    static func encodePNG(_ cgImage: CGImage) -> Data? {
+        let buffer = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(
+            buffer as CFMutableData,
+            UTType.png.identifier as CFString,
+            1,
+            nil
+        ) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return buffer as Data
+    }
+}
+
 @MainActor
 public enum JournalPhotoStore {
 
@@ -57,18 +203,62 @@ public enum JournalPhotoStore {
     private static let cache: NSCache<NSString, UIImage> = {
         let store = NSCache<NSString, UIImage>()
         store.countLimit = 48
+        store.totalCostLimit = 64 * 1024 * 1024
         return store
     }()
 
     private static var layoutCache: [Int: [PhotoCanvasPlacement]] = [:]
 
-    /// 将图片二进制降采样（最长边 ≤ 1400pt）并以 JPEG 0.82 写入磁盘。
+    /// 异步将图片二进制经 ImageIO 硬件降采样（最长边 ≤ 1400px）并以 JPEG 0.82 写入磁盘，全程不阻塞主线程。
+    public static func saveAsync(imageData: Data, dayNumber: Int) async -> String? {
+        guard let directoryURL = dayDirectoryURL(dayNumber: dayNumber) else { return nil }
+        let longSide = maxLongSide
+        let quality = jpegCompressionQuality
+
+        let result: (filename: String, cgImage: CGImage)? = await Task.detached(priority: .userInitiated) {
+            guard let cgImage = ImageIOProcessor.downsampleCGImage(from: imageData, maxLongSide: longSide),
+                  let jpegData = ImageIOProcessor.encodeJPEG(cgImage, quality: quality) else {
+                return nil
+            }
+            let fm = FileManager.default
+            do {
+                try fm.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+                let filename = "\(UUID().uuidString).jpg"
+                let fileURL = directoryURL.appendingPathComponent(filename, isDirectory: false)
+                try jpegData.write(to: fileURL, options: .atomic)
+                return (filename, cgImage)
+            } catch {
+                return nil
+            }
+        }.value
+
+        if let result {
+            let uiImage = UIImage(cgImage: result.cgImage)
+            cacheImage(uiImage, filename: result.filename, dayNumber: dayNumber)
+            return result.filename
+        }
+
+        // 兜底兼容极少数 ImageIO 无法直解的格式
+        return save(imageData: imageData, dayNumber: dayNumber)
+    }
+
+    /// 将图片二进制降采样（最长边 ≤ 1400px）并以 JPEG 0.82 写入磁盘。
     /// - Returns: 生成的文件名（`<UUID>.jpg`）；若解码或写盘失败返回 `nil`。
     public static func save(imageData: Data, dayNumber: Int) -> String? {
-        guard let original = UIImage(data: imageData) else { return nil }
-        guard let prepared = downsampleIfNeeded(original, maxLongSide: maxLongSide),
-              let jpegData = prepared.jpegData(compressionQuality: jpegCompressionQuality),
-              let directoryURL = dayDirectoryURL(dayNumber: dayNumber) else {
+        guard let directoryURL = dayDirectoryURL(dayNumber: dayNumber) else { return nil }
+
+        let jpegData: Data
+        let preparedImage: UIImage
+        if let cgImage = ImageIOProcessor.downsampleCGImage(from: imageData, maxLongSide: maxLongSide),
+           let encoded = ImageIOProcessor.encodeJPEG(cgImage, quality: jpegCompressionQuality) {
+            jpegData = encoded
+            preparedImage = UIImage(cgImage: cgImage)
+        } else if let original = UIImage(data: imageData),
+                  let prepared = downsampleIfNeeded(original, maxLongSide: maxLongSide),
+                  let encoded = prepared.jpegData(compressionQuality: jpegCompressionQuality) {
+            jpegData = encoded
+            preparedImage = prepared
+        } else {
             return nil
         }
 
@@ -78,11 +268,17 @@ public enum JournalPhotoStore {
             let filename = "\(UUID().uuidString).jpg"
             let fileURL = directoryURL.appendingPathComponent(filename, isDirectory: false)
             try jpegData.write(to: fileURL, options: .atomic)
-            cache.setObject(prepared, forKey: cacheKey(filename: filename, dayNumber: dayNumber))
+            cacheImage(preparedImage, filename: filename, dayNumber: dayNumber)
             return filename
         } catch {
             return nil
         }
+    }
+
+    /// 零磁盘 I/O 的内存缓存探查（用于切日瞬间立刻命中渲染，未命中再走异步后台解码）。
+    public static func cachedImage(filename: String, dayNumber: Int) -> UIImage? {
+        guard let safeName = sanitizedFilename(filename) else { return nil }
+        return cache.object(forKey: cacheKey(filename: safeName, dayNumber: dayNumber))
     }
 
     /// 读取指定日期的某张手帐照片（优先命中 NSCache 内存缓存）。
@@ -99,8 +295,45 @@ public enum JournalPhotoStore {
             return nil
         }
 
-        cache.setObject(image, forKey: key)
+        cacheImage(image, filename: safeName, dayNumber: dayNumber)
         return image
+    }
+
+    /// 批量异步读取并预解码指定日期的多张手帐照片：命中缓存立即返回，未命中项在后台线程解码避免切换日期掉帧。
+    public static func loadImagesAsync(filenames: [String], dayNumber: Int) async -> [String: UIImage] {
+        var result: [String: UIImage] = [:]
+        result.reserveCapacity(filenames.count)
+
+        var misses: [(raw: String, safe: String, url: URL)] = []
+        for name in filenames {
+            guard let safeName = sanitizedFilename(name) else { continue }
+            if let cached = cache.object(forKey: cacheKey(filename: safeName, dayNumber: dayNumber)) {
+                result[name] = cached
+            } else if let url = photoFileURL(filename: safeName, dayNumber: dayNumber) {
+                misses.append((raw: name, safe: safeName, url: url))
+            }
+        }
+
+        guard !misses.isEmpty else { return result }
+        let targets = misses
+        let decodedPairs: [(raw: String, safe: String, cgImage: CGImage)] = await Task.detached(priority: .userInitiated) {
+            var pairs: [(String, String, CGImage)] = []
+            pairs.reserveCapacity(targets.count)
+            for item in targets {
+                if Task.isCancelled { break }
+                if let cgImage = ImageIOProcessor.downsampleCGImage(from: item.url, maxLongSide: 1400) {
+                    pairs.append((item.raw, item.safe, cgImage))
+                }
+            }
+            return pairs
+        }.value
+
+        for pair in decodedPairs {
+            let uiImage = UIImage(cgImage: pair.cgImage)
+            cacheImage(uiImage, filename: pair.safe, dayNumber: dayNumber)
+            result[pair.raw] = uiImage
+        }
+        return result
     }
 
     /// 同步删除磁盘文件、清理对应内存缓存，并从当日 `layout.json` 中移除对应排布项。
@@ -169,6 +402,18 @@ public enum JournalPhotoStore {
     }
 
     // MARK: - 内部工具
+
+    fileprivate static func resolvedPhotoFileURL(filename: String, dayNumber: Int) -> URL? {
+        guard let safeName = sanitizedFilename(filename) else { return nil }
+        return photoFileURL(filename: safeName, dayNumber: dayNumber)
+    }
+
+    private static func cacheImage(_ image: UIImage, filename: String, dayNumber: Int) {
+        let pixelW = Int((image.size.width * image.scale).rounded())
+        let pixelH = Int((image.size.height * image.scale).rounded())
+        let cost = max(1, pixelW * pixelH * 4)
+        cache.setObject(image, forKey: cacheKey(filename: filename, dayNumber: dayNumber), cost: cost)
+    }
 
     private static func removeLayoutEntry(filename safeName: String, rawFilename: String, dayNumber: Int) {
         let existing: [PhotoCanvasPlacement]
@@ -263,44 +508,78 @@ public enum JournalPhotoStore {
 
 // MARK: - 桌面小组件轻量多图缓存
 
-/// 将某天最多 4 张手帐照片降采样为轻量 JPEG（最长边 ≤ 340px、单张 ≤ 45KB）并连同画布排布清单写入 App Group，
-/// 供桌面中号与大号小组件安全低内存展示多图拼贴（避免触发 WidgetKit 内存上限）。
+/// 将某天最多 4 张手帐照片在后台串行队列降采样为轻量 JPEG（最长边 ≤ 340px、单张 ≤ 45KB）并连同画布排布清单写入 App Group，
+/// 供桌面小号、中号与大号小组件安全低内存展示多图拼贴（内置内容指纹去重，零主线程卡顿）。
 @MainActor
 public enum WidgetPhotoCache {
 
-    private static let maxLongSide: CGFloat = 340
-    private static let preferredJPEGQuality: CGFloat = 0.78
-    private static let maxFileBytes: Int = 45 * 1024
-    private static let maxRetainedDays: Int = 7
+    private nonisolated static let logger = Logger(subsystem: "com.example.xiaoshiji", category: "WidgetPhotoCache")
+    private nonisolated static let maxLongSide: CGFloat = 340
+    private nonisolated static let preferredJPEGQuality: CGFloat = 0.78
+    private nonisolated static let maxFileBytes: Int = 45 * 1024
+    private nonisolated static let maxRetainedDays: Int = 7
 
-    /// 将某天最多 4 张有效照片写入 App Group 共享目录并写入排布清单，随后刷新小组件时间线；无照片时删除缓存文件。
-    public static func sync(filenames: [String], dayNumber: Int) {
-        guard let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber) else {
-            reloadWidgets()
+    private struct SyncFingerprint: Equatable {
+        let dayNumber: Int
+        let filenames: [String]
+        let placements: [PhotoCanvasPlacement]
+        let containerPath: String
+    }
+
+    private struct ExportSource: Sendable {
+        let filename: String
+        let fileURL: URL
+        let placement: PhotoCanvasPlacement?
+    }
+
+    private static var lastSyncedFingerprint: SyncFingerprint?
+
+    /// 将某天最多 4 张有效照片异步写入 App Group 共享目录并写入排布清单，随后合并刷新小组件时间线；无变化时 O(1) 跳过。
+    public static func sync(filenames: [String], dayNumber: Int, force: Bool = false) {
+        guard let containerURL = AppGroup.containerURL else {
+            logger.warning("Skipping WidgetPhotoCache.sync: AppGroup.containerURL is nil (activeIdentifier=\(AppGroup.activeIdentifier, privacy: .public))")
             return
         }
 
-        let fm = FileManager.default
-        let dir = manifestURL.deletingLastPathComponent()
-
+        let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber, in: containerURL)
         let placements = JournalPhotoStore.loadLayout(dayNumber: dayNumber)
+        let fingerprint = SyncFingerprint(
+            dayNumber: dayNumber,
+            filenames: filenames,
+            placements: placements,
+            containerPath: containerURL.path
+        )
+
+        if !force, lastSyncedFingerprint == fingerprint {
+            let manifestExists = FileManager.default.fileExists(atPath: manifestURL.path)
+            if filenames.isEmpty ? !manifestExists : manifestExists {
+                return
+            }
+        }
+
         let placementByName = Dictionary(
             placements.map { ($0.filename, $0) },
             uniquingKeysWith: { _, latest in latest }
         )
 
-        var available: [(filename: String, image: UIImage)] = []
+        let fm = FileManager.default
+        var available: [ExportSource] = []
         available.reserveCapacity(filenames.count)
         for name in filenames {
-            if let image = JournalPhotoStore.loadImage(filename: name, dayNumber: dayNumber) {
-                available.append((filename: name, image: image))
+            if let url = JournalPhotoStore.resolvedPhotoFileURL(filename: name, dayNumber: dayNumber),
+               fm.fileExists(atPath: url.path) {
+                available.append(ExportSource(filename: name, fileURL: url, placement: placementByName[name]))
             }
         }
 
+        lastSyncedFingerprint = fingerprint
+
         guard !available.isEmpty else {
-            removeCachedDayFiles(dayNumber: dayNumber, in: dir)
-            AppGroup.saveWidgetPhotosFallback(manifest: nil, imagesByIndex: [:], dayNumber: dayNumber)
-            reloadWidgets()
+            WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetPhotoClear", reloadImmediate: true) {
+                let dir = manifestURL.deletingLastPathComponent()
+                Self.removeCachedDayFiles(dayNumber: dayNumber, in: containerURL, dir: dir)
+                AppGroup.saveWidgetPhotosFallback(manifest: nil, imagesByIndex: [:], dayNumber: dayNumber)
+            }
             return
         }
 
@@ -312,126 +591,137 @@ public enum WidgetPhotoCache {
             placements: placementByName
         )
 
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetPhotoSync", reloadImmediate: true) {
+            let bgFM = FileManager.default
+            let dir = manifestURL.deletingLastPathComponent()
+            try? bgFM.createDirectory(at: dir, withIntermediateDirectories: true)
 
-        var manifestItems: [WidgetPhotoSlotMeta] = []
-        manifestItems.reserveCapacity(selected.count)
-        var fallbackImagesByIndex: [Int: Data] = [:]
+            var manifestItems: [WidgetPhotoSlotMeta] = []
+            manifestItems.reserveCapacity(selected.count)
+            var fallbackImagesByIndex: [Int: Data] = [:]
 
-        for (index, item) in selected.enumerated() {
-            guard let targetURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: index),
-                  let thumbnail = JournalPhotoStore.downsampleIfNeeded(item.image, maxLongSide: maxLongSide),
-                  let jpegData = compressedJPEGData(for: thumbnail) else {
-                continue
-            }
-            try? jpegData.write(to: targetURL, options: [.atomic, .noFileProtection])
-            let placement = placementByName[item.filename]
-            let slotIndex = manifestItems.count
-            if slotIndex != index, let compactURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: slotIndex) {
-                try? jpegData.write(to: compactURL, options: [.atomic, .noFileProtection])
-                try? fm.removeItem(at: targetURL)
-            }
-            fallbackImagesByIndex[slotIndex] = jpegData
-            manifestItems.append(
-                WidgetPhotoSlotMeta(
-                    index: slotIndex,
-                    filename: item.filename,
-                    normX: placement?.normX ?? 0,
-                    normY: placement?.normY ?? 0,
-                    angle: placement?.angle ?? 0,
-                    isScattered: scatteredFlag
+            for item in selected {
+                guard let cgThumb = ImageIOProcessor.downsampleCGImage(from: item.fileURL, maxLongSide: Self.maxLongSide),
+                      let jpegData = Self.compressedJPEGData(for: cgThumb) else {
+                    continue
+                }
+                let slotIndex = manifestItems.count
+                let targetURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: slotIndex, in: containerURL)
+                try? jpegData.write(to: targetURL, options: [.atomic, .noFileProtection])
+                fallbackImagesByIndex[slotIndex] = jpegData
+                manifestItems.append(
+                    WidgetPhotoSlotMeta(
+                        index: slotIndex,
+                        filename: item.filename,
+                        normX: item.placement?.normX ?? 0,
+                        normY: item.placement?.normY ?? 0,
+                        angle: item.placement?.angle ?? 0,
+                        isScattered: scatteredFlag
+                    )
                 )
+            }
+
+            // 清理多余索引槽位与旧版单图文件
+            for staleIndex in manifestItems.count..<AppGroup.maxWidgetPhotosPerDay {
+                let staleURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: staleIndex, in: containerURL)
+                if bgFM.fileExists(atPath: staleURL.path) {
+                    try? bgFM.removeItem(at: staleURL)
+                }
+            }
+            let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, in: containerURL)
+            if bgFM.fileExists(atPath: legacyURL.path) {
+                try? bgFM.removeItem(at: legacyURL)
+            }
+
+            guard !manifestItems.isEmpty else {
+                if bgFM.fileExists(atPath: manifestURL.path) {
+                    try? bgFM.removeItem(at: manifestURL)
+                }
+                AppGroup.saveWidgetPhotosFallback(manifest: nil, imagesByIndex: [:], dayNumber: dayNumber)
+                return
+            }
+
+            let manifest = WidgetPhotoManifest(totalCount: totalCount, items: manifestItems)
+            Self.writeManifest(manifest, to: manifestURL)
+            AppGroup.saveWidgetPhotosFallback(
+                manifest: manifest,
+                imagesByIndex: fallbackImagesByIndex,
+                dayNumber: dayNumber
+            )
+            Self.pruneOldDays(in: dir, keepingDayNumber: dayNumber)
+            Self.logger.debug("Synced \(manifestItems.count, privacy: .public) widget photos for day \(dayNumber, privacy: .public) into \(AppGroup.activeIdentifier, privacy: .public)")
+        }
+    }
+
+    /// 当用户在画布上拖拽、快滑散落、磁吸或收拢照片后，仅轻量更新排布清单（不重新压缩图片）并合并刷新小组件。
+    public static func syncLayout(placements: [PhotoCanvasPlacement], dayNumber: Int) {
+        guard let containerURL = AppGroup.containerURL else { return }
+        let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber, in: containerURL)
+        let placementsSnapshot = placements
+
+        if let prev = lastSyncedFingerprint, prev.dayNumber == dayNumber {
+            lastSyncedFingerprint = SyncFingerprint(
+                dayNumber: dayNumber,
+                filenames: prev.filenames,
+                placements: placementsSnapshot,
+                containerPath: containerURL.path
             )
         }
 
-        // 清理多余索引槽位与旧版单图文件
-        for staleIndex in manifestItems.count..<AppGroup.maxWidgetPhotosPerDay {
-            if let staleURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: staleIndex),
-               fm.fileExists(atPath: staleURL.path) {
-                try? fm.removeItem(at: staleURL)
+        WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetLayoutSync", reloadImmediate: false) {
+            guard let existingData = try? Data(contentsOf: manifestURL),
+                  let existingManifest = try? JSONDecoder().decode(WidgetPhotoManifest.self, from: existingData),
+                  !existingManifest.items.isEmpty else {
+                return
             }
-        }
-        if let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
-           fm.fileExists(atPath: legacyURL.path) {
-            try? fm.removeItem(at: legacyURL)
-        }
 
-        guard !manifestItems.isEmpty else {
-            if fm.fileExists(atPath: manifestURL.path) {
-                try? fm.removeItem(at: manifestURL)
-            }
-            AppGroup.saveWidgetPhotosFallback(manifest: nil, imagesByIndex: [:], dayNumber: dayNumber)
-            reloadWidgets()
-            return
-        }
+            let placementByName = Dictionary(
+                placementsSnapshot.map { ($0.filename, $0) },
+                uniquingKeysWith: { _, latest in latest }
+            )
 
-        let manifest = WidgetPhotoManifest(totalCount: totalCount, items: manifestItems)
-        writeManifest(manifest, to: manifestURL)
-        AppGroup.saveWidgetPhotosFallback(
-            manifest: manifest,
-            imagesByIndex: fallbackImagesByIndex,
-            dayNumber: dayNumber
-        )
-        pruneOldDays(in: dir, keepingDayNumber: dayNumber)
-        reloadWidgets()
-    }
+            let trackedNames = existingManifest.items.compactMap(\.filename)
+            guard !trackedNames.isEmpty else { return }
 
-    /// 当用户在画布上拖拽、快滑散落、磁吸或收拢照片后，仅轻量更新排布清单（不重新压缩图片）并刷新小组件。
-    public static func syncLayout(placements: [PhotoCanvasPlacement], dayNumber: Int) {
-        guard let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber),
-              let existingData = try? Data(contentsOf: manifestURL),
-              let existingManifest = try? JSONDecoder().decode(WidgetPhotoManifest.self, from: existingData),
-              !existingManifest.items.isEmpty else {
-            return
-        }
-
-        let placementByName = Dictionary(
-            placements.map { ($0.filename, $0) },
-            uniquingKeysWith: { _, latest in latest }
-        )
-
-        let trackedNames = existingManifest.items.compactMap(\.filename)
-        guard !trackedNames.isEmpty else { return }
-
-        let scatteredFlag = computeIsScattered(filenames: trackedNames, placements: placementByName)
-        let updatedItems: [WidgetPhotoSlotMeta] = existingManifest.items
-            .map { item -> (meta: WidgetPhotoSlotMeta, zOrder: Int) in
-                guard let name = item.filename, let p = placementByName[name] else {
-                    return (item, item.index)
+            let scatteredFlag = Self.computeIsScattered(filenames: trackedNames, placements: placementByName)
+            let updatedItems: [WidgetPhotoSlotMeta] = existingManifest.items
+                .map { item -> (meta: WidgetPhotoSlotMeta, zOrder: Int) in
+                    guard let name = item.filename, let p = placementByName[name] else {
+                        return (item, item.index)
+                    }
+                    let updated = WidgetPhotoSlotMeta(
+                        index: item.index,
+                        filename: name,
+                        normX: p.normX,
+                        normY: p.normY,
+                        angle: p.angle,
+                        isScattered: scatteredFlag
+                    )
+                    return (updated, p.zOrder)
                 }
-                let updated = WidgetPhotoSlotMeta(
-                    index: item.index,
-                    filename: name,
-                    normX: p.normX,
-                    normY: p.normY,
-                    angle: p.angle,
-                    isScattered: scatteredFlag
-                )
-                return (updated, p.zOrder)
-            }
-            .sorted { lhs, rhs in
-                if lhs.zOrder != rhs.zOrder {
-                    return lhs.zOrder < rhs.zOrder
+                .sorted { lhs, rhs in
+                    if lhs.zOrder != rhs.zOrder {
+                        return lhs.zOrder < rhs.zOrder
+                    }
+                    return lhs.meta.index < rhs.meta.index
                 }
-                return lhs.meta.index < rhs.meta.index
-            }
-            .map(\.meta)
+                .map(\.meta)
 
-        let nextManifest = WidgetPhotoManifest(
-            totalCount: max(existingManifest.totalCount, updatedItems.count),
-            items: updatedItems
-        )
-        guard nextManifest != existingManifest else { return }
+            let nextManifest = WidgetPhotoManifest(
+                totalCount: max(existingManifest.totalCount, updatedItems.count),
+                items: updatedItems
+            )
+            guard nextManifest != existingManifest else { return }
 
-        writeManifest(nextManifest, to: manifestURL)
-        AppGroup.updateWidgetPhotosFallbackManifest(nextManifest, dayNumber: dayNumber)
-        reloadWidgets()
+            Self.writeManifest(nextManifest, to: manifestURL)
+            AppGroup.updateWidgetPhotosFallbackManifest(nextManifest, dayNumber: dayNumber)
+        }
     }
 
     private static func orderForWidget(
-        _ available: [(filename: String, image: UIImage)],
+        _ available: [ExportSource],
         placements: [String: PhotoCanvasPlacement]
-    ) -> [(filename: String, image: UIImage)] {
+    ) -> [ExportSource] {
         if available.contains(where: { placements[$0.filename] != nil }) {
             return available.enumerated()
                 .sorted { lhs, rhs in
@@ -446,7 +736,7 @@ public enum WidgetPhotoCache {
         return Array(available.reversed())
     }
 
-    private static func computeIsScattered(
+    private nonisolated static func computeIsScattered(
         filenames: [String],
         placements: [String: PhotoCanvasPlacement]
     ) -> Bool {
@@ -467,47 +757,47 @@ public enum WidgetPhotoCache {
         return false
     }
 
-    private static func writeManifest(_ manifest: WidgetPhotoManifest, to url: URL) {
+    private nonisolated static func writeManifest(_ manifest: WidgetPhotoManifest, to url: URL) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(manifest) else { return }
         try? data.write(to: url, options: [.atomic, .noFileProtection])
     }
 
-    private static func removeCachedDayFiles(dayNumber: Int, in dir: URL) {
+    private nonisolated static func removeCachedDayFiles(dayNumber: Int, in containerURL: URL, dir: URL) {
         let fm = FileManager.default
-        if let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
-           fm.fileExists(atPath: legacyURL.path) {
+        let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, in: containerURL)
+        if fm.fileExists(atPath: legacyURL.path) {
             try? fm.removeItem(at: legacyURL)
         }
-        if let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber),
-           fm.fileExists(atPath: manifestURL.path) {
+        let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber, in: containerURL)
+        if fm.fileExists(atPath: manifestURL.path) {
             try? fm.removeItem(at: manifestURL)
         }
         for idx in 0..<AppGroup.maxWidgetPhotosPerDay {
-            if let indexedURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: idx),
-               fm.fileExists(atPath: indexedURL.path) {
+            let indexedURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: idx, in: containerURL)
+            if fm.fileExists(atPath: indexedURL.path) {
                 try? fm.removeItem(at: indexedURL)
             }
         }
     }
 
-    private static func compressedJPEGData(for image: UIImage) -> Data? {
-        if let primary = image.jpegData(compressionQuality: preferredJPEGQuality),
+    private nonisolated static func compressedJPEGData(for cgImage: CGImage) -> Data? {
+        if let primary = ImageIOProcessor.encodeJPEG(cgImage, quality: preferredJPEGQuality),
            primary.count <= maxFileBytes {
             return primary
         }
         let fallbacks: [CGFloat] = [0.66, 0.54, 0.44]
         for quality in fallbacks {
-            if let candidate = image.jpegData(compressionQuality: quality),
+            if let candidate = ImageIOProcessor.encodeJPEG(cgImage, quality: quality),
                candidate.count <= maxFileBytes {
                 return candidate
             }
         }
-        return image.jpegData(compressionQuality: 0.42)
+        return ImageIOProcessor.encodeJPEG(cgImage, quality: 0.42)
     }
 
-    private static func pruneOldDays(in dir: URL, keepingDayNumber currentDay: Int) {
+    private nonisolated static func pruneOldDays(in dir: URL, keepingDayNumber currentDay: Int) {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(
             at: dir,
@@ -540,7 +830,7 @@ public enum WidgetPhotoCache {
         }
     }
 
-    private static func extractDayNumber(fromFilename name: String) -> Int? {
+    private nonisolated static func extractDayNumber(fromFilename name: String) -> Int? {
         guard name.hasPrefix("day-") else { return nil }
         let rest = name.dropFirst(4)
         var digits = ""
@@ -552,13 +842,5 @@ public enum WidgetPhotoCache {
             }
         }
         return Int(digits)
-    }
-
-    private static func reloadWidgets() {
-        #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadTimelines(ofKind: "XiaoShiJiWidget")
-        WidgetCenter.shared.reloadTimelines(ofKind: "XiaoShiJiCalendarWidget")
-        WidgetCenter.shared.reloadAllTimelines()
-        #endif
     }
 }

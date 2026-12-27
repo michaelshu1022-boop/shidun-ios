@@ -16,7 +16,6 @@ struct XiaoShiJiApp: App {
 
     private static let logger = Logger(subsystem: "com.example.xiaoshiji", category: "App")
 
-    @Environment(\.scenePhase) private var scenePhase
     @State private var preferences: PreferencesStore
     private let container: ModelContainer
     private let isUsingInMemoryFallback: Bool
@@ -48,17 +47,13 @@ struct XiaoShiJiApp: App {
                 }
         }
         .modelContainer(container)
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active {
-                Self.reloadWidgetTimelines()
-            }
-        }
     }
 
-    /// 主动通知系统 WidgetKit 刷新全部小组件时间线，确保真机安装首次启动及回前台后 chronod 立即索引。
+    /// 首次启动时合并触发一次小组件时间线刷新，确保真机安装及启动后 chronod 立即索引；
+    /// 后续内容改动、切后台与跨日刷新由 `TodayScreen` 统一经 `WidgetReloadScheduler` 调度。
     private static func reloadWidgetTimelines() {
         #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetReloadScheduler.scheduleReload()
         #endif
     }
 

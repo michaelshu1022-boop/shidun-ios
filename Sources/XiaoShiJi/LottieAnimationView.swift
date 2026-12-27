@@ -123,6 +123,7 @@ public struct GrugLottieView: View {
     public var speed: Double
     public var tintColor: Color?
     public var playTrigger: Int
+    public var isPaused: Bool
 
     private let resourceURL: URL?
 
@@ -135,6 +136,7 @@ public struct GrugLottieView: View {
         speed: Double = 1.0,
         tintColor: Color? = nil,
         playTrigger: Int = 0,
+        isPaused: Bool = false,
         bundle: Bundle = .main
     ) {
         self.asset = asset
@@ -142,6 +144,7 @@ public struct GrugLottieView: View {
         self.speed = speed
         self.tintColor = tintColor
         self.playTrigger = playTrigger
+        self.isPaused = isPaused
         self.resourceURL = asset.resourceURL(in: bundle)
     }
 
@@ -152,6 +155,7 @@ public struct GrugLottieView: View {
         speed: Double = 1.0,
         tintColor: Color? = nil,
         playTrigger: Int = 0,
+        isPaused: Bool = false,
         bundle: Bundle = .main
     ) {
         self.init(
@@ -160,11 +164,13 @@ public struct GrugLottieView: View {
             speed: speed,
             tintColor: tintColor,
             playTrigger: playTrigger,
+            isPaused: isPaused,
             bundle: bundle
         )
     }
 
     public var body: some View {
+        let active = scenePhase == .active && !isPaused
         Group {
             #if canImport(Lottie)
             OfficialLottieRepresentable(
@@ -175,7 +181,7 @@ public struct GrugLottieView: View {
                 tintColor: tintColor,
                 playTrigger: playTrigger,
                 reduceMotion: reduceMotion,
-                isActive: scenePhase == .active
+                isActive: active
             )
             #else
             NativeLottieCanvasView(
@@ -186,7 +192,7 @@ public struct GrugLottieView: View {
                 tintColor: tintColor,
                 playTrigger: playTrigger,
                 reduceMotion: reduceMotion,
-                isActive: scenePhase == .active
+                isActive: active
             )
             #endif
         }
@@ -493,12 +499,18 @@ private struct NativeLottieCanvasView: View {
         reduceMotion || !isActive || (loopMode == .playOnce && hasFinishedPlayOnce)
     }
 
+    /// 慢速待机循环动效（如底部明日日出、空画布引导箭头）按 30fps 采样即可完全丝滑，
+    /// 可降低 120Hz ProMotion 机型约 75% 的空闲 GPU/CPU 唤醒开销。
+    private var preferredFrameInterval: Double? {
+        (loopMode == .loop && speed < 0.85) ? (1.0 / 30.0) : nil
+    }
+
     var body: some View {
         let resolvedURL = resourceURL ?? asset.resourceURL(in: .main)
         let document = LottieDocumentCache.shared.document(for: asset, url: resolvedURL)
         let playOnceDuration = document?.duration
 
-        TimelineView(.animation(paused: isTimelinePaused)) { timeline in
+        TimelineView(.animation(minimumInterval: preferredFrameInterval, paused: isTimelinePaused)) { timeline in
             Canvas { context, size in
                 guard let document else { return }
                 let frame = currentFrame(for: document, at: timeline.date)

@@ -44,7 +44,7 @@ struct DoodleCanvas: UIViewRepresentable {
         canvas.drawingPolicy = .anyInput
         canvas.delegate = context.coordinator
         canvas.drawingGestureRecognizer.isEnabled = isEditable
-        applyTool(to: canvas)
+        applyToolIfNeeded(to: canvas, coordinator: context.coordinator)
 
         context.coordinator.isApplyingExternalUpdate = true
         let initialResult = recolorAdaptiveStrokesIfNeeded(
@@ -105,9 +105,14 @@ struct DoodleCanvas: UIViewRepresentable {
         }
 
         lockCoordinateSpace(of: canvas)
-        canvas.drawingGestureRecognizer.isEnabled = isEditable
-        canvas.alpha = isEditable ? 1 : 0.65
-        applyTool(to: canvas)
+        if canvas.drawingGestureRecognizer.isEnabled != isEditable {
+            canvas.drawingGestureRecognizer.isEnabled = isEditable
+        }
+        let targetAlpha: CGFloat = isEditable ? 1 : 0.65
+        if abs(canvas.alpha - targetAlpha) > 0.001 {
+            canvas.alpha = targetAlpha
+        }
+        applyToolIfNeeded(to: canvas, coordinator: context.coordinator)
     }
 
     /// 锁定 `PKCanvasView` 滚动、缩放与安全区缩进，确保画布坐标系原点恒为 `(0, 0)`、比例恒为 `1.0`，
@@ -139,7 +144,15 @@ struct DoodleCanvas: UIViewRepresentable {
         }
     }
 
-    private func applyTool(to canvas: PKCanvasView) {
+    private func applyToolIfNeeded(to canvas: PKCanvasView, coordinator: Coordinator) {
+        let spec = Coordinator.ToolSpec(
+            tool: tool,
+            ink: ink,
+            widthTenths: Int((width * 10).rounded()),
+            paletteInkHex: palette.inkHex
+        )
+        guard coordinator.lastAppliedToolSpec != spec else { return }
+        coordinator.lastAppliedToolSpec = spec
         let color = ink.uiColor(for: palette)
         canvas.tool = tool.makePKTool(color: color, width: width)
     }
@@ -173,9 +186,17 @@ struct DoodleCanvas: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, PKCanvasViewDelegate {
+        struct ToolSpec: Equatable {
+            let tool: PenTool
+            let ink: DoodleInk
+            let widthTenths: Int
+            let paletteInkHex: UInt32
+        }
+
         var parent: DoodleCanvas
         var lastAppliedRevision: Int = -1
         var lastAppliedInkHex: UInt32?
+        var lastAppliedToolSpec: ToolSpec?
         var isApplyingExternalUpdate = false
 
         init(parent: DoodleCanvas) {
@@ -418,45 +439,70 @@ private enum DoodlePreviewRenderCache {
     }
 }
 
-/// 把当日涂鸦存成轻量透明 PNG 放进 App Group（同时写入共享 UserDefaults 兜底副本），供桌面小组件展示。
+/// 把当日涂鸦存成轻量透明 PNG（最长边 ≤ 420px）放进 App Group（同时写入共享 UserDefaults 兜底副本），
+/// 供桌面小组件安全低内存展示；内置笔画指纹去重与串行后台落盘，避免主线程 PNG 编码卡顿与 WidgetKit 像素面积超限。
 @MainActor
 enum WidgetDoodleCache {
 
-    static func sync(drawing: PKDrawing, dayNumber: Int) {
-        let fm = FileManager.default
-        let fileURL = AppGroup.widgetDoodleURL(dayNumber: dayNumber)
+    private nonisolated static let maxLongSide: CGFloat = 420
+
+    private static var lastSyncedDayNumber: Int?
+    private static var lastSyncedDrawing: PKDrawing?
+    private static var lastSyncedContainerPath: String?
+
+    static func sync(drawing: PKDrawing, dayNumber: Int, force: Bool = false) {
+        guard let containerURL = AppGroup.containerURL else { return }
+        let fileURL = AppGroup.widgetDoodleURL(dayNumber: dayNumber, in: containerURL)
+
+        if !force,
+           lastSyncedDayNumber == dayNumber,
+           lastSyncedContainerPath == containerURL.path,
+           lastSyncedDrawing == drawing {
+            let fileExists = FileManager.default.fileExists(atPath: fileURL.path)
+            if drawing.strokes.isEmpty ? !fileExists : fileExists {
+                return
+            }
+        }
+
+        lastSyncedDayNumber = dayNumber
+        lastSyncedDrawing = drawing
+        lastSyncedContainerPath = containerURL.path
 
         if drawing.strokes.isEmpty {
-            if let fileURL {
-                try? fm.removeItem(at: fileURL)
+            WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetDoodleClear", reloadImmediate: true) {
+                try? FileManager.default.removeItem(at: fileURL)
+                AppGroup.saveWidgetDoodleFallback(nil, dayNumber: dayNumber)
             }
-            AppGroup.saveWidgetDoodleFallback(nil, dayNumber: dayNumber)
-            reloadWidgets()
             return
         }
 
         let bounds = drawing.bounds
-        guard max(bounds.width, bounds.height) > 0.5 else { return }
+        let maxDim = max(bounds.width, bounds.height)
+        guard maxDim > 0.5 else { return }
         let insetBounds = bounds.insetBy(dx: -14, dy: -14)
+        let longestSide = max(insetBounds.width, insetBounds.height)
+        // 限制最长边 ≤ 420px，保持 Retina 清晰同时杜绝大画布涂鸦触发 WidgetKit 图片像素面积/内存上限
+        let renderScale = min(2.0, max(0.75, maxLongSide / max(1.0, longestSide)))
 
         // 锁定浅色 Trait 渲染，避免暗黑模式下 PencilKit 自动反色导致小组件模板图失真
         var rendered: UIImage?
         UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-            rendered = drawing.image(from: insetBounds, scale: 2.0)
+            rendered = drawing.image(from: insetBounds, scale: renderScale)
         }
-        guard let png = rendered?.pngData(), !png.isEmpty else { return }
+        guard let cgImage = rendered?.cgImage else { return }
 
-        if let fileURL {
+        WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetDoodleSync", reloadImmediate: true) {
+            guard let png = ImageIOProcessor.encodePNG(cgImage), !png.isEmpty else { return }
+            let fm = FileManager.default
             let dir = fileURL.deletingLastPathComponent()
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             try? png.write(to: fileURL, options: [.atomic, .noFileProtection])
-            pruneOldFiles(in: dir, keeping: fileURL.lastPathComponent)
+            Self.pruneOldFiles(in: dir, keeping: fileURL.lastPathComponent)
+            AppGroup.saveWidgetDoodleFallback(png, dayNumber: dayNumber)
         }
-        AppGroup.saveWidgetDoodleFallback(png, dayNumber: dayNumber)
-        reloadWidgets()
     }
 
-    private static func pruneOldFiles(in dir: URL, keeping currentName: String) {
+    private nonisolated static func pruneOldFiles(in dir: URL, keeping currentName: String) {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
         // 只保留最近几天的轻量缩略图，避免 App Group 堆积
@@ -466,13 +512,5 @@ enum WidgetDoodleCache {
                 try? fm.removeItem(at: file)
             }
         }
-    }
-
-    private static func reloadWidgets() {
-        #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadTimelines(ofKind: "XiaoShiJiWidget")
-        WidgetCenter.shared.reloadTimelines(ofKind: "XiaoShiJiCalendarWidget")
-        WidgetCenter.shared.reloadAllTimelines()
-        #endif
     }
 }

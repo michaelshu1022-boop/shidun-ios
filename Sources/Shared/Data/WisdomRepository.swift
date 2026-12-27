@@ -266,12 +266,14 @@ public struct WisdomRepository {
 
     // MARK: - 备注、涂鸦与照片
 
-    /// 写一句话批注（同时把收藏项上的 caption 更新到一致，并同步日历索引）。
-    public func setNote(_ text: String, on record: WisdomRecord) {
+    /// 写一句话批注（同时把收藏项上的 caption 更新到一致，并按需同步日历索引）。
+    public func setNote(_ text: String, on record: WisdomRecord, syncCalendar: Bool = true) {
         record.noteText = text
         syncCaption(with: record)
         save()
-        syncCalendarIndex()
+        if syncCalendar {
+            syncCalendarIndex()
+        }
     }
 
     /// 更新仅存在于石匣中的收藏项批注（没有对应 WisdomRecord 时使用）。
@@ -287,33 +289,39 @@ public struct WisdomRepository {
         item.caption = String(record.noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
     }
 
-    /// 保存 PencilKit 涂鸦并同步日历索引。
-    public func setDoodle(_ drawing: PKDrawing, on record: WisdomRecord) {
+    /// 保存 PencilKit 涂鸦并按需同步日历索引（连续落笔时可传 `syncCalendar: false` 交由防抖任务统一落盘）。
+    public func setDoodle(_ drawing: PKDrawing, on record: WisdomRecord, syncCalendar: Bool = true) {
         record.save(drawing: drawing)
         save()
-        syncCalendarIndex()
+        if syncCalendar {
+            syncCalendarIndex()
+        }
     }
 
-    /// 向某一天的手帐记录追加一张照片文件名并同步日历索引。
-    public func addPhoto(filename: String, to record: WisdomRecord) {
+    /// 向某一天的手帐记录追加一张照片文件名并按需同步日历索引。
+    public func addPhoto(filename: String, to record: WisdomRecord, syncCalendar: Bool = true) {
         let trimmed = filename.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         if !record.photoFilenames.contains(trimmed) {
             record.photoFilenames.append(trimmed)
         }
         save()
-        syncCalendarIndex()
+        if syncCalendar {
+            syncCalendarIndex()
+        }
     }
 
-    /// 从某一天的手帐记录移除指定照片文件名并同步日历索引。
-    public func removePhoto(filename: String, from record: WisdomRecord) {
+    /// 从某一天的手帐记录移除指定照片文件名并按需同步日历索引。
+    public func removePhoto(filename: String, from record: WisdomRecord, syncCalendar: Bool = true) {
         record.photoFilenames.removeAll { $0 == filename }
         save()
-        syncCalendarIndex()
+        if syncCalendar {
+            syncCalendarIndex()
+        }
     }
 
-    /// 重新排列某一天的手帐照片顺序并同步日历索引。
-    public func reorderPhotos(_ filenames: [String], on record: WisdomRecord) {
+    /// 重新排列某一天的手帐照片顺序并按需同步日历索引。
+    public func reorderPhotos(_ filenames: [String], on record: WisdomRecord, syncCalendar: Bool = true) {
         var seen = Set<String>()
         record.photoFilenames = filenames.compactMap { raw in
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -321,11 +329,13 @@ public struct WisdomRepository {
             return trimmed
         }
         save()
-        syncCalendarIndex()
+        if syncCalendar {
+            syncCalendarIndex()
+        }
     }
 
-    /// 扫描全部记录生成轻量日历状态索引，写入 App Group 并刷新所有桌面小组件。
-    public func syncCalendarIndex() {
+    /// 扫描全部记录生成轻量日历状态索引，写入 App Group；仅在索引内容确有变更或显式要求时触发合并后的桌面小组件刷新。
+    public func syncCalendarIndex(forceWidgetReload: Bool = false) {
         let descriptor = FetchDescriptor<WisdomRecord>()
         let records = (try? context.fetch(descriptor)) ?? []
 
@@ -345,9 +355,11 @@ public struct WisdomRepository {
             }
         }
 
-        JournalCalendarIndex.save(index)
+        let didChange = JournalCalendarIndex.save(index)
         #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadAllTimelines()
+        if didChange || forceWidgetReload {
+            WidgetReloadScheduler.scheduleReload()
+        }
         #endif
     }
 

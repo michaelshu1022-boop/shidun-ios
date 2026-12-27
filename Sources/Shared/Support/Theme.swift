@@ -803,7 +803,8 @@ public struct SketchCircle: Shape, Sendable {
 }
 
 /// 纸面的细颗粒：几粒几乎看不见的小点，给纸面一点「摸得到」的温度。
-public struct PaperGrain: View {
+/// 合并为单次 `Path` 填充并实现 `Equatable`，避免弹簧动画与滚动时重复触发多段 Canvas 绘制。
+public struct PaperGrain: View, Equatable {
     public var color: Color
     public var density: Int
 
@@ -815,6 +816,7 @@ public struct PaperGrain: View {
     public var body: some View {
         Canvas { context, size in
             guard size.width > 0, size.height > 0, density > 0 else { return }
+            var dots = Path()
             for index in 0..<density {
                 let fx = CGFloat((index &* 37) % 97) / 97.0
                 let fy = CGFloat((index &* 59) % 89) / 89.0
@@ -824,11 +826,9 @@ public struct PaperGrain: View {
                 let y = fy * size.height + jitterY
                 guard x < size.width, y < size.height else { continue }
                 let r = CGFloat(0.6 + CGFloat(index % 3) * 0.4)
-                context.fill(
-                    Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)),
-                    with: .color(color)
-                )
+                dots.addEllipse(in: CGRect(x: x, y: y, width: r * 2, height: r * 2))
             }
+            context.fill(dots, with: .color(color))
         }
         .allowsHitTesting(false)
     }
@@ -849,6 +849,7 @@ public struct PaperBackground: View {
         ZStack {
             palette.background
             PaperGrain(color: palette.grain, density: 46)
+                .equatable()
         }
         .ignoresSafeArea()
     }

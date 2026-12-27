@@ -16,6 +16,7 @@
 //
 
 import AppIntents
+import OSLog
 import SwiftUI
 import UIKit
 import WidgetKit
@@ -194,66 +195,66 @@ struct WisdomProvider: AppIntentTimelineProvider {
         )
     }
 
+    private static let logger = Logger(subsystem: "com.example.xiaoshiji", category: "Widget")
+
     private func resolveSurface(for configuration: XiaoShiJiWidgetIntent) -> PaperSurface {
         let appSurface = PreferencesStore.snapshot().surface
         return configuration.surface.resolvedSurface(fallback: appSurface)
     }
 
     private func existingDoodlePath(forDayNumber dayNumber: Int) -> String? {
-        guard let url = AppGroup.widgetDoodleURL(dayNumber: dayNumber),
-              FileManager.default.fileExists(atPath: url.path) else {
-            return nil
-        }
-        return url.path
+        AppGroup.existingWidgetDoodleURL(dayNumber: dayNumber)?.path
     }
 
     private func existingPhotos(forDayNumber dayNumber: Int) -> (slots: [WidgetPhotoSlot], totalCount: Int) {
         let fm = FileManager.default
-        if let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber),
-           let data = try? Data(contentsOf: manifestURL),
-           let manifest = try? JSONDecoder().decode(WidgetPhotoManifest.self, from: data) {
-            var slots: [WidgetPhotoSlot] = []
-            slots.reserveCapacity(manifest.items.count)
-            for item in manifest.items.prefix(AppGroup.maxWidgetPhotosPerDay) {
-                guard let photoURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: item.index),
-                      fm.fileExists(atPath: photoURL.path) else {
-                    continue
-                }
-                slots.append(
-                    WidgetPhotoSlot(
-                        slotIndex: item.index,
-                        path: photoURL.path,
-                        normX: item.normX,
-                        normY: item.normY,
-                        angle: item.angle,
-                        isScattered: item.isScattered
+
+        for containerBase in AppGroup.accessibleContainerURLs {
+            let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber, in: containerBase)
+            if let data = try? Data(contentsOf: manifestURL),
+               let manifest = try? JSONDecoder().decode(WidgetPhotoManifest.self, from: data) {
+                var slots: [WidgetPhotoSlot] = []
+                slots.reserveCapacity(manifest.items.count)
+                for item in manifest.items.prefix(AppGroup.maxWidgetPhotosPerDay) {
+                    let photoURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: item.index, in: containerBase)
+                    guard fm.fileExists(atPath: photoURL.path) else { continue }
+                    slots.append(
+                        WidgetPhotoSlot(
+                            slotIndex: item.index,
+                            path: photoURL.path,
+                            normX: item.normX,
+                            normY: item.normY,
+                            angle: item.angle,
+                            isScattered: item.isScattered
+                        )
                     )
-                )
+                }
+                if !slots.isEmpty {
+                    Self.logger.debug("Widget loaded \(slots.count, privacy: .public) manifest photos for day \(dayNumber, privacy: .public) via \(AppGroup.activeIdentifier, privacy: .public)")
+                    return (slots, max(manifest.totalCount, slots.count))
+                }
             }
-            if !slots.isEmpty {
-                return (slots, max(manifest.totalCount, slots.count))
-            }
-        }
 
-        // 无 manifest 时按槽位编号回退扫描
-        var indexedSlots: [WidgetPhotoSlot] = []
-        for idx in 0..<AppGroup.maxWidgetPhotosPerDay {
-            if let url = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: idx),
-               fm.fileExists(atPath: url.path) {
-                indexedSlots.append(
-                    WidgetPhotoSlot(slotIndex: idx, path: url.path, normX: 0, normY: 0, angle: 0, isScattered: false)
-                )
+            // 无 manifest 时按槽位编号回退扫描
+            var indexedSlots: [WidgetPhotoSlot] = []
+            for idx in 0..<AppGroup.maxWidgetPhotosPerDay {
+                let url = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: idx, in: containerBase)
+                if fm.fileExists(atPath: url.path) {
+                    indexedSlots.append(
+                        WidgetPhotoSlot(slotIndex: idx, path: url.path, normX: 0, normY: 0, angle: 0, isScattered: false)
+                    )
+                }
             }
-        }
-        if !indexedSlots.isEmpty {
-            return (indexedSlots, indexedSlots.count)
-        }
+            if !indexedSlots.isEmpty {
+                return (indexedSlots, indexedSlots.count)
+            }
 
-        // 兼容旧版单图缓存 `day-<N>.jpg`
-        if let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
-           fm.fileExists(atPath: legacyURL.path) {
-            let slot = WidgetPhotoSlot(slotIndex: 0, path: legacyURL.path, normX: 0, normY: 0, angle: 0, isScattered: false)
-            return ([slot], 1)
+            // 兼容旧版单图缓存 `day-<N>.jpg`
+            let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, in: containerBase)
+            if fm.fileExists(atPath: legacyURL.path) {
+                let slot = WidgetPhotoSlot(slotIndex: 0, path: legacyURL.path, normX: 0, normY: 0, angle: 0, isScattered: false)
+                return ([slot], 1)
+            }
         }
 
         // 双通道兜底：共享 UserDefaults 多图副本（规避文件保护或目录延迟）

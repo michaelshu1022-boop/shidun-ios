@@ -169,9 +169,10 @@ public final class PreferencesStore {
     /// 纸面主题（默认跟随系统，使系统浅色/深色外观自然生效；随时可在今日页一键换色）。
     public var surface: PaperSurface {
         didSet {
+            guard surface != oldValue else { return }
             defaults.set(surface.rawValue, forKey: Key.surface)
             #if canImport(WidgetKit)
-            WidgetCenter.shared.reloadAllTimelines()
+            WidgetReloadScheduler.scheduleReload()
             #endif
         }
     }

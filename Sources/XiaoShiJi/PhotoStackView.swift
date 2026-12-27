@@ -79,6 +79,7 @@ public struct PhotoStackView: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var isLoadingPicker = false
     @State private var pickerLoadTask: Task<Void, Never>?
+    @State private var imageLoadTask: Task<Void, Never>?
 
     private static let stageCoordinateSpaceName = "XiaoShiJi.PhotoPhysicsStage"
 
@@ -187,6 +188,8 @@ public struct PhotoStackView: View {
             cancelActiveInteractions()
             pickerLoadTask?.cancel()
             pickerLoadTask = nil
+            imageLoadTask?.cancel()
+            imageLoadTask = nil
         }
         .sheet(isPresented: $showingViewer) {
             PhotoStackViewerSheet(
@@ -1370,13 +1373,32 @@ public struct PhotoStackView: View {
     // MARK: - 图片读取与 PhotosPicker 异步导入
 
     private func syncImages() {
+        imageLoadTask?.cancel()
+        imageLoadTask = nil
+
         let validSet = Set(filenames)
         loadedImages = loadedImages.filter { validSet.contains($0.key) }
 
+        var missing: [String] = []
         for filename in filenames where loadedImages[filename] == nil {
-            if let image = JournalPhotoStore.loadImage(filename: filename, dayNumber: dayNumber) {
-                loadedImages[filename] = image
+            if let cached = JournalPhotoStore.cachedImage(filename: filename, dayNumber: dayNumber) {
+                loadedImages[filename] = cached
+            } else {
+                missing.append(filename)
             }
+        }
+
+        guard !missing.isEmpty else { return }
+        let targetDay = dayNumber
+        let missingNames = missing
+        imageLoadTask = Task { @MainActor in
+            let fetched = await JournalPhotoStore.loadImagesAsync(filenames: missingNames, dayNumber: targetDay)
+            guard !Task.isCancelled, targetDay == dayNumber else { return }
+            let currentSet = Set(filenames)
+            for (name, img) in fetched where currentSet.contains(name) {
+                loadedImages[name] = img
+            }
+            imageLoadTask = nil
         }
     }
 
