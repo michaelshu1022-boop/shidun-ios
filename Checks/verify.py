@@ -359,13 +359,13 @@ def check_resources() -> None:
             "ShareCardView.swift 没有设置 3 倍渲染",
         )
 
-        # 3~4 套纸张主题：数 ShareCardTheme 的 case 数量
+        # 至少 4 套纸张主题：数 ShareCardTheme 的 case 数量
         theme_block = card_view_src.split("enum ShareCardTheme", 1)[-1].split("var id", 1)[0]
         case_count = len(re.findall(r"^\s*case\s+\w+", theme_block, flags=re.M))
         check(
-            3 <= case_count <= 4,
+            case_count >= 4,
             f"分享卡片有 {case_count} 套纸张主题",
-            f"分享卡片纸张主题数量不对（{case_count} 套，应为 3~4 套）",
+            f"分享卡片纸张主题数量不足（{case_count} 套，应 ≥ 4 套）",
         )
 
         check(

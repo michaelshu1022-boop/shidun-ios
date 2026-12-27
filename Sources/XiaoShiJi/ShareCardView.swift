@@ -1,32 +1,27 @@
 //
 //  ShareCardView.swift
 //
-//  「分享卡片」——把今天这一句连同阿砾、涂鸦、随感，印成一张竖版小卡片。
-//
-//  这一份只负责「画」：给定内容，摆出一张 4:5 的明信片。
-//  它由 `ImageRenderer` 离屏渲染成一张高清图（@3x），不走屏幕像素。
-//  所以：
-//   · 这里的一切都必须是可以在建模前就定下来的（不读环境色，不依赖手势）；
-//   · 颜色全部取自己选的「卡片主题」，和 App 的深色/浅色模式无关；
-//   · 阿砾只画静态的一帧（`animated: false`），不跑动画。
-//
-//  放在 XiaoShiJi/ 而不是 Shared/——它用了 SwiftUI 的 ImageRenderer，
-//  属于「手机上那一层」，不该拖进扩展里。
+//  「分享卡片」——把今天这一句连同画作、随感与小石印记，印成一张 Grug 风 4:5 竖版海报。
+//  基准尺寸 360×450 pt，离屏渲染 scale = 3.0 产出精准 1080×1350 px 高清图（约 5.8 MB），
+//  预览与导出完全等比一致，彻底修复裁切与主线程 52MB 内存尖峰问题。
 //
 
 import SwiftUI
 import PencilKit
 import UIKit
 
-// MARK: - 四套纸张主题
+// MARK: - 纸张主题（保留原有 4 套 + Grug 招牌 4 色纸面）
 
-/// 分享卡片的四套纸张：都是暖的，只是深浅和冷暖不一样。
 enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
 
     case cream        // 暖米纸
     case kraft        // 牛皮纸
     case inkWash      // 淡墨纸
     case slateNight   // 石板夜色
+    case forest       // 松林绿（Grug）
+    case sky          // 晴空蓝（Grug）
+    case mint         // 淡薄荷（Grug）
+    case dusk         // 夜海橙（Grug）
 
     var id: String { rawValue }
 
@@ -36,20 +31,32 @@ enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .kraft: return "牛皮纸"
         case .inkWash: return "淡墨纸"
         case .slateNight: return "石板夜色"
+        case .forest: return "松林"
+        case .sky: return "晴空"
+        case .mint: return "薄荷"
+        case .dusk: return "夜海"
         }
     }
 
-    /// 一句话说清这套纸是什么感觉（给读屏用）。
     var moodLine: String {
         switch self {
         case .cream: return "像新拆的稿纸，干净暖白"
         case .kraft: return "像牛皮纸信封，古旧一点"
         case .inkWash: return "像淡墨铺过的宣纸，凉一点"
         case .slateNight: return "像夜里的一块石板，深色底"
+        case .forest: return "深森林绿纸配暖白墨"
+        case .sky: return "晴朗天蓝纸配深海墨"
+        case .mint: return "清爽淡薄荷纸配深苔墨"
+        case .dusk: return "深夜海蓝纸配暖橙墨"
         }
     }
 
-    var isDark: Bool { self == .slateNight }
+    var isDark: Bool {
+        switch self {
+        case .slateNight, .forest, .dusk: return true
+        case .cream, .kraft, .inkWash, .sky, .mint: return false
+        }
+    }
 
     /// 纸面主色
     var paper: Color {
@@ -57,68 +64,95 @@ enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .cream: return Color(hex: 0xFAF6EC)
         case .kraft: return Color(hex: 0xE8D9BE)
         case .inkWash: return Color(hex: 0xF2F1EC)
-        case .slateNight: return Color(hex: 0x23262B)
+        case .slateNight: return Color(hex: 0x202226)
+        case .forest: return Palette.forestPaper
+        case .sky: return Palette.skyPaper
+        case .mint: return Palette.mintPaper
+        case .dusk: return Palette.duskPaper
         }
     }
 
-    /// 纸面上一层更亮/更暗的底，垫在卡片里侧
+    /// 纸面内层衬底
     var paperInner: Color {
         switch self {
         case .cream: return Color(hex: 0xFFFCF5)
         case .kraft: return Color(hex: 0xEFE1C9)
         case .inkWash: return Color(hex: 0xFBFBF8)
-        case .slateNight: return Color(hex: 0x2B2F35)
+        case .slateNight: return Color(hex: 0x2A2D33)
+        case .forest: return Palette.forestCard
+        case .sky: return Palette.skyCard
+        case .mint: return Palette.mintCard
+        case .dusk: return Palette.duskCard
         }
     }
 
-    /// 墨色（正文）
+    /// 墨色（正文与涂鸦统一单色）
     var ink: Color {
         switch self {
-        case .cream: return Color(hex: 0x2A2723)
+        case .cream: return Color(hex: 0x24211D)
         case .kraft: return Color(hex: 0x3A2E1F)
         case .inkWash: return Color(hex: 0x26282B)
-        case .slateNight: return Color(hex: 0xEDE7DB)
+        case .slateNight: return Color(hex: 0xF0ECE2)
+        case .forest: return Palette.forestInk
+        case .sky: return Palette.skyInk
+        case .mint: return Palette.mintInk
+        case .dusk: return Palette.duskInk
         }
     }
 
-    /// 淡淡的字（注脚、日期）
+    /// 次要字色
     var soft: Color {
         switch self {
-        case .cream: return Color(hex: 0x8C8275)
-        case .kraft: return Color(hex: 0x8A7551)
-        case .inkWash: return Color(hex: 0x7C8288)
-        case .slateNight: return Color(hex: 0x9AA2AC)
+        case .cream: return Color(hex: 0x6F675C)
+        case .kraft: return Color(hex: 0x6F5C3F)
+        case .inkWash: return Color(hex: 0x656B72)
+        case .slateNight: return Color(hex: 0xA4ACB6)
+        case .forest: return Palette.forestSoft
+        case .sky: return Palette.skySoft
+        case .mint: return Palette.mintSoft
+        case .dusk: return Palette.duskSoft
         }
     }
 
-    /// 朱砂印章的颜色（这几套里都还是它，像盖上去的那一枚）
+    /// 印章/点缀色
     var seal: Color {
         switch self {
-        case .cream: return Color(hex: 0xC9522C)
-        case .kraft: return Color(hex: 0xB04424)
-        case .inkWash: return Color(hex: 0xBE5A3A)
-        case .slateNight: return Color(hex: 0xD9714C)
+        case .cream: return Color(hex: 0xB84623)
+        case .kraft: return Color(hex: 0x9F3B1D)
+        case .inkWash: return Color(hex: 0xAE4C2E)
+        case .slateNight: return Color(hex: 0xE67A54)
+        case .forest: return Palette.forestSeal
+        case .sky: return Palette.skySeal
+        case .mint: return Palette.mintSeal
+        case .dusk: return Palette.duskSeal
         }
     }
 
-    /// 纸上打点的颗粒色（极淡）
     var grain: Color {
-        isDark ? Color.white.opacity(0.05) : Color(hex: 0x6B5F4C).opacity(0.07)
+        isDark ? Color.white.opacity(0.05) : Color(hex: 0x6B5F4C).opacity(0.065)
+    }
+
+    /// 从当前 App 的 PaperSurface 映射默认分享纸色。
+    static func from(surface: PaperSurface, colorScheme: ColorScheme) -> ShareCardTheme {
+        switch surface {
+        case .paper: return .cream
+        case .cave: return .slateNight
+        case .forest: return .forest
+        case .sky: return .sky
+        case .mint: return .mint
+        case .dusk: return .dusk
+        case .system: return colorScheme == .dark ? .slateNight : .cream
+        }
     }
 }
 
 // MARK: - 卡片内容
 
-/// 一张分享卡片要印的东西。都是值，方便预览、方便换内容。
 struct ShareCardContent: Equatable {
-
     var wisdomText: String
     var themeTitle: String
-    /// 日期那一行，例如「二〇二六年十二月二十六日」；空就不画。
     var dateLine: String
-    /// 笔记（已去掉首尾空白）；空就不画。
     var noteText: String
-    /// 用户涂鸦；nil 或没有笔画就不画。
     var drawing: PKDrawing
 
     init(wisdomText: String, themeTitle: String, dateLine: String, noteText: String, drawing: PKDrawing) {
@@ -130,11 +164,9 @@ struct ShareCardContent: Equatable {
     }
 }
 
-// MARK: - 卡片本体
+// MARK: - 卡片本体（360×450 pt，@3x 导出即 1080×1350 px）
 
-/// 4:5 的竖版明信片。宽度自己定，内部按比例摆。
-/// 注意：它不能读 `@Environment(\.colorScheme)`——离屏渲染时不带这层，
-/// 所以颜色一律来自 `theme`。
+@MainActor
 struct ShareCardView: View {
 
     let content: ShareCardContent
@@ -142,127 +174,174 @@ struct ShareCardView: View {
     var showsDoodle: Bool = true
     var showsNote: Bool = true
 
-    /// 设计稿宽度（别的尺寸按它等比排）。
-    private let baseWidth: CGFloat = 1080
-    /// 宽高比 4:5
-    private var cardHeight: CGFloat { baseWidth * 5 / 4 }
+    static let baseWidth: CGFloat = 360
+    static let baseHeight: CGFloat = 450
 
     private var hasDoodle: Bool {
         showsDoodle && !content.drawing.strokes.isEmpty
     }
     private var noteToShow: String {
-        showsNote ? content.noteText : ""
+        showsNote ? content.noteText.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
     private var hasNote: Bool { !noteToShow.isEmpty }
 
     var body: some View {
         ZStack {
-            // 纸
             theme.paper
+            PaperGrain(color: theme.grain, density: 90)
 
-            // 颗粒
-            PaperGrain(color: theme.grain, density: 120)
+            // 手描外框（轻巧不厚重）
+            SketchFrame(wobble: 2.2, seed: 1.4)
+                .stroke(theme.ink.opacity(0.28), style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+                .padding(12)
 
-            // 一圈手描的边（离边留一点空）
-            SketchFrame(wobble: 5.0, seed: 1.4)
-                .stroke(theme.ink.opacity(0.30), style: StrokeStyle(lineWidth: 3.4, lineCap: .round, lineJoin: .round))
-                .padding(34)
-
-            // 细一点的内框，像画框里的卡纸
-            SketchFrame(wobble: 3.4, seed: 4.1)
-                .stroke(theme.ink.opacity(0.14), style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round))
-                .padding(52)
-
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
                 topRow
-                Spacer(minLength: 0)
+
+                // Grug 经典构图：有涂鸦时画作居中放在语录上方，成为这张纸的主插画
+                if hasDoodle {
+                    DoodleMark(drawing: content.drawing, color: theme.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: hasNote ? 112 : 148)
+                        .padding(.vertical, 2)
+                } else {
+                    Spacer(minLength: 8)
+                }
+
                 statement
-                Spacer(minLength: 0)
+
+                if hasNote {
+                    noteBox
+                }
+
+                Spacer(minLength: 4)
+
                 bottomRow
             }
-            .padding(.horizontal, 104)
-            .padding(.vertical, 96)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 26)
         }
-        .frame(width: baseWidth, height: cardHeight)
+        .frame(width: Self.baseWidth, height: Self.baseHeight)
     }
 
     // MARK: 顶部：日期 + 分类
 
     private var topRow: some View {
-        HStack(alignment: .center, spacing: 16) {
-            // 日期印章：一个手画的圈，里面竖着写日期
-            ZStack {
-                SketchFrame(wobble: 2.4, seed: 6.3)
-                    .stroke(theme.seal.opacity(0.85), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+        HStack(alignment: .center, spacing: 8) {
+            if !content.dateLine.isEmpty {
                 Text(content.dateLine)
-                    .font(.system(size: 27, weight: .medium, design: .serif))
+                    .font(.system(size: 11, weight: .medium, design: .serif))
                     .foregroundStyle(theme.seal)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(
+                        SketchFrame(wobble: 1.3, seed: 6.3)
+                            .stroke(theme.seal.opacity(0.75), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                    )
             }
-            .frame(height: 56)
 
             Spacer(minLength: 0)
 
-            // 分类印记：小小的、手圈的标签
-            Text(content.themeTitle)
-                .font(.system(size: 28, weight: .medium, design: .serif))
-                .foregroundStyle(theme.soft)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 8)
-                .background(
-                    SketchFrame(wobble: 2.0, seed: 8.2)
-                        .stroke(theme.soft.opacity(0.55), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                )
+            if !content.themeTitle.isEmpty {
+                Text(content.themeTitle)
+                    .font(.system(size: 11, weight: .medium, design: .serif))
+                    .foregroundStyle(theme.soft)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(
+                        SketchFrame(wobble: 1.2, seed: 8.2)
+                            .stroke(theme.soft.opacity(0.50), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+                    )
+            }
         }
     }
 
-    // MARK: 中间的语录
+    // MARK: 语录
 
     private var statement: some View {
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(content.wisdomText)
                 .font(.system(size: statementSize, weight: .semibold, design: .serif))
                 .foregroundStyle(theme.ink)
-                .lineSpacing(22)
-                .kerning(1.5)
+                .lineSpacing(7)
+                .kerning(0.4)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
 
-            // 手画下划线
             SketchUnderline(seed: 0.8)
-                .stroke(theme.seal.opacity(0.65), style: StrokeStyle(lineWidth: 4.0, lineCap: .round))
-                .frame(height: 12)
-                .padding(.trailing, 260)
+                .stroke(theme.seal.opacity(0.65), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                .frame(height: 5)
+                .padding(.trailing, 96)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 字多字少，字号跟着收一点，别挤。
     private var statementSize: CGFloat {
         let count = content.wisdomText.count
-        if count <= 20 { return 78 }
-        if count <= 34 { return 66 }
-        if count <= 52 { return 56 }
-        return 48
+        if hasDoodle && hasNote {
+            return count <= 20 ? 20 : 17
+        }
+        if count <= 18 { return 25 }
+        if count <= 30 { return 21 }
+        return 18
     }
 
-    // MARK: 底部：涂鸦 / 随感 / 阿砾 / 落款
+    // MARK: 随感
+
+    private var noteBox: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("随感")
+                .font(.system(size: 10, weight: .medium, design: .serif))
+                .foregroundStyle(theme.soft)
+            Text(noteToShow)
+                .font(.system(size: 12, weight: .regular, design: .serif))
+                .foregroundStyle(theme.ink)
+                .lineSpacing(4)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            SketchFrame(wobble: 1.4, seed: 5.6)
+                .fill(theme.paperInner.opacity(0.75))
+        )
+        .overlay(
+            SketchFrame(wobble: 1.4, seed: 5.6)
+                .stroke(theme.ink.opacity(0.20), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+        )
+    }
+
+    // MARK: 底部：落款 + 阿砾
 
     private var bottomRow: some View {
-        HStack(alignment: .bottom, spacing: 30) {
-            VStack(alignment: .leading, spacing: 22) {
-                if hasDoodle { doodleBox }
-                if hasNote { noteBox }
-                brandMark
+        HStack(alignment: .bottom, spacing: 12) {
+            HStack(spacing: 8) {
+                ZStack {
+                    SketchFrame(wobble: 1.2, seed: 9.1)
+                        .fill(theme.seal.opacity(0.9))
+                    Text("砾")
+                        .font(.system(size: 13, weight: .semibold, design: .serif))
+                        .foregroundStyle(theme.paper)
+                }
+                .frame(width: 24, height: 24)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("小石记")
+                        .font(.system(size: 13, weight: .semibold, design: .serif))
+                        .foregroundStyle(theme.ink)
+                    Text("每天捡一块小石头")
+                        .font(.system(size: 9.5, weight: .regular, design: .serif))
+                        .foregroundStyle(theme.soft)
+                }
             }
 
             Spacer(minLength: 0)
 
-            // 阿砾：静态一帧（不跑动画），站在纸角上
             Aliyi(
-                size: 210,
+                size: 56,
                 mood: .calm,
                 lineColor: theme.ink,
                 bodyColor: theme.ink.opacity(0.10),
@@ -271,75 +350,12 @@ struct ShareCardView: View {
             )
         }
     }
-
-    private var doodleBox: some View {
-        ZStack {
-            SketchFrame(wobble: 2.6, seed: 2.4)
-                .fill(theme.paperInner)
-            DoodleMark(drawing: content.drawing, color: theme.ink)
-        }
-        .frame(width: 400, height: 250)
-        .clipShape(SketchFrame(wobble: 2.6, seed: 2.4))
-        .overlay(
-            SketchFrame(wobble: 2.6, seed: 2.4)
-                .stroke(theme.ink.opacity(0.24), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-        )
-    }
-
-    private var noteBox: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("随感")
-                .font(.system(size: 24, weight: .medium, design: .serif))
-                .foregroundStyle(theme.soft)
-            Text(noteToShow)
-                .font(.system(size: 30, weight: .regular, design: .serif))
-                .foregroundStyle(theme.ink)
-                .lineSpacing(12)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 18)
-        .background(
-            SketchFrame(wobble: 2.4, seed: 5.6)
-                .fill(theme.paperInner)
-        )
-        .overlay(
-            SketchFrame(wobble: 2.4, seed: 5.6)
-                .stroke(theme.ink.opacity(0.22), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
-        )
-    }
-
-    /// 落款：品牌名 + 一句小字。原创中文品牌「小石记」。
-    private var brandMark: some View {
-        HStack(spacing: 14) {
-            // 朱砂小印
-            ZStack {
-                SketchFrame(wobble: 2.2, seed: 9.1)
-                    .fill(theme.seal.opacity(0.9))
-                Text("砾")
-                    .font(.system(size: 30, weight: .semibold, design: .serif))
-                    .foregroundStyle(theme.paper)
-            }
-            .frame(width: 54, height: 54)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("小石记")
-                    .font(.system(size: 34, weight: .semibold, design: .serif))
-                    .foregroundStyle(theme.ink)
-                Text("每天捡一块小石头")
-                    .font(.system(size: 22, weight: .regular, design: .serif))
-                    .foregroundStyle(theme.soft)
-            }
-        }
-    }
 }
 
 // MARK: - 把 PKDrawing 印到卡片上
 
-/// 离屏渲染时用的是 ImageRenderer，`PKCanvasView` 不出像素；
-/// 所以涂鸦要走 `PKDrawing.image(from:scale:)` 先变成一张图，再贴上去。
-/// 底色是透明，纸色由外面的 `SketchFrame` 打底。
+/// 按实际笔画边界等比缩放并适配纸面墨色（修复 PKDrawing.image 非可选编译错误、裁切与浅深色反差问题）。
+@MainActor
 struct DoodleMark: View {
 
     let drawing: PKDrawing
@@ -347,12 +363,19 @@ struct DoodleMark: View {
 
     var body: some View {
         GeometryReader { geo in
-            if let image = drawing.image(from: CGRect(origin: .zero, size: geo.size), scale: 3.0) {
-                Image(uiImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: geo.size.width, height: geo.size.height)
+            if geo.size.width > 2, geo.size.height > 2, !drawing.strokes.isEmpty {
+                let bounds = drawing.bounds
+                if bounds.width > 0.5, bounds.height > 0.5 {
+                    let insetBounds = bounds.insetBy(dx: -12, dy: -12)
+                    let image = drawing.image(from: insetBounds, scale: 3.0)
+                    Image(uiImage: image)
+                        .renderingMode(.template)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .foregroundStyle(color)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
             }
         }
     }
@@ -360,8 +383,7 @@ struct DoodleMark: View {
 
 // MARK: - 把卡片渲成图
 
-/// 卡片渲染器：给内容和主题，吐出一张 3 倍图。
-/// `@MainActor`：`ImageRenderer` 和 UIKit 都要在主线程。
+/// 360×450 pt × 3.0 scale = 1080×1350 px 高清图，主线程耗时低、内存占用约 5.8 MB。
 @MainActor
 struct ShareCardRenderer {
 
@@ -382,14 +404,17 @@ struct ShareCardRenderer {
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
         renderer.isOpaque = true
-        renderer.proposedSize = ProposedViewSize(width: 1080, height: 1350)
+        renderer.proposedSize = ProposedViewSize(
+            width: ShareCardView.baseWidth,
+            height: ShareCardView.baseHeight
+        )
         return renderer.uiImage
     }
 }
 
 // MARK: - 预览
 
-#Preview("四套纸") {
+#Preview("纸张主题") {
     ScrollView {
         VStack(spacing: 20) {
             ForEach(ShareCardTheme.allCases) { theme in
@@ -397,14 +422,12 @@ struct ShareCardRenderer {
                     content: ShareCardContent(
                         wisdomText: "今天只捡一块小石头，捡完就够了。",
                         themeTitle: "动手",
-                        dateLine: "二〇二六年十二月二十六日",
+                        dateLine: "2026 年 12 月 26 日",
                         noteText: "下午把抽屉收拾了一下，心也跟着空了。",
                         drawing: PKDrawing()
                     ),
                     theme: theme
                 )
-                .frame(width: 380, height: 475)
-                .clipped()
             }
         }
         .padding(20)

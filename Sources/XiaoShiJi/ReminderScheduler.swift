@@ -12,7 +12,7 @@
 //
 
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 import Observation
 
 /// 每日提醒的调度器。
@@ -68,7 +68,7 @@ final class ReminderScheduler {
         switch settings.authorizationStatus {
         case .notDetermined:
             do {
-                let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+                let granted = try await center.requestAuthorization(options: [.alert, .sound])
                 permission = granted ? .authorized : .denied
             } catch {
                 permission = .denied

@@ -2,7 +2,7 @@
 //  DateLabels.swift
 //
 //  日期怎么写成中文，只在这里写一遍。
-//  今日页、石匣、时间线、小组件都共用，避免「12 月 26 日」和「12月26日」混着出现。
+//  今日页、石匣、时间线、分享卡片、小组件都共用，避免格式不统一。
 //  全部基于 Calendar.autoupdatingCurrent 纯值计算：天然 Sendable、零 DateFormatter 分配、时区变化即时生效。
 //
 
@@ -25,6 +25,23 @@ public enum DateLabels {
         let month = parts.month ?? 1
         let day = parts.day ?? 1
         return "\(month) 月 \(day) 日"
+    }
+
+    /// 「12/26」（底部横向历史条用的紧凑日期）
+    public static func compactDay(_ date: Date) -> String {
+        let parts = gregorianCalendar().dateComponents([.month, .day], from: date)
+        let month = parts.month ?? 1
+        let day = parts.day ?? 1
+        return "\(month)/\(day)"
+    }
+
+    /// 「2026 年 12 月 26 日」（分享卡片印章用）
+    public static func fullDay(_ date: Date) -> String {
+        let parts = gregorianCalendar().dateComponents([.year, .month, .day], from: date)
+        let year = parts.year ?? 0
+        let month = parts.month ?? 1
+        let day = parts.day ?? 1
+        return "\(year) 年 \(month) 月 \(day) 日"
     }
 
     /// 「12 月 26 日 · 星期六」

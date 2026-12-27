@@ -25,4 +25,12 @@ public enum AppGroup {
         }
         return .standard
     }
+
+    /// 共享给大号桌面小组件展示的今日涂鸦轻量 PNG 路径（不把 SwiftData/PencilKit 拖进小组件）。
+    public static func widgetDoodleURL(dayNumber: Int) -> URL? {
+        guard let base = containerURL else { return nil }
+        return base
+            .appendingPathComponent("WidgetDoodles", isDirectory: true)
+            .appendingPathComponent("day-\(dayNumber).png")
+    }
 }

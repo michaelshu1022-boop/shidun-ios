@@ -1,23 +1,52 @@
 //
 //  Theme.swift
 //
-//  设计 token（与 DESIGN.md 第 2.2 节一一对应）。
-//  颜色值都写死在这里，不用系统默认色，避免不同 iOS 版本看起来不一样。
+//  设计 token + Grug「一纸一墨」多色纸面体系 + 全手绘基础图形层。
+//  只依赖 SwiftUI，不引入 PencilKit / SwiftData / UIKit，供主 App 与小组件共用。
 //
 
 import SwiftUI
 
 public enum Palette {
 
-    // 纸面与墨色
-    /// 暖白纸（浅色背景）——Grug 式的大留白，比米纸更干净一点
+    // 纸面与墨色（暖白纸 / 暗洞）
+    /// 暖白纸（浅色背景）——Grug 式大留白
     public static let paper = Color(hex: 0xFAF7F0)
     /// 炭灰（深色背景）
-    public static let cave = Color(hex: 0x1C1A17)
+    public static let cave = Color(hex: 0x181715)
     /// 暖墨（浅色正文）
-    public static let ink = Color(hex: 0x2F2B26)
+    public static let ink = Color(hex: 0x24211D)
     /// 米白（深色正文）
-    public static let chalk = Color(hex: 0xEDE7DA)
+    public static let chalk = Color(hex: 0xF0ECE2)
+
+    // Grug 经典纯色纸面（一纸一墨，均校验 WCAG AA ≥ 4.5:1）
+    /// 松林（深森林绿纸 + 暖米白墨）
+    public static let forestPaper = Color(hex: 0x1E4633)
+    public static let forestCard = Color(hex: 0x25523D)
+    public static let forestInk = Color(hex: 0xF4EFE2)
+    public static let forestSoft = Color(hex: 0xC6D9CC)
+    public static let forestSeal = Color(hex: 0xF2B880)
+
+    /// 晴空（天蓝纸 + 深海墨）
+    public static let skyPaper = Color(hex: 0x89C2EB)
+    public static let skyCard = Color(hex: 0x99CCF0)
+    public static let skyInk = Color(hex: 0x142230)
+    public static let skySoft = Color(hex: 0x243B52)
+    public static let skySeal = Color(hex: 0x8F2D14)
+
+    /// 薄荷（淡薄荷绿纸 + 深苔墨）
+    public static let mintPaper = Color(hex: 0xD8EFE2)
+    public static let mintCard = Color(hex: 0xE4F5EC)
+    public static let mintInk = Color(hex: 0x1B3327)
+    public static let mintSoft = Color(hex: 0x3A5B4B)
+    public static let mintSeal = Color(hex: 0xA93B1A)
+
+    /// 夜海（深海蓝纸 + 暖橙墨，致敬 Grug 招牌橙黑夜色）
+    public static let duskPaper = Color(hex: 0x16213A)
+    public static let duskCard = Color(hex: 0x1E2C4D)
+    public static let duskInk = Color(hex: 0xF69D59)
+    public static let duskSoft = Color(hex: 0xD4A882)
+    public static let duskSeal = Color(hex: 0xFFBC7D)
 
     // 强调
     /// 石头皮灰（次要文字、线条）
@@ -32,12 +61,12 @@ public enum Palette {
     // 语义
     /// 卡片底色（比纸面略亮/略暗一档）
     public static let cardPaper = Color(hex: 0xFFFDF9)
-    public static let cardCave = Color(hex: 0x25221E)
+    public static let cardCave = Color(hex: 0x23211E)
 
     /// 次要文字（浅色）
-    public static let inkSoft = Color(hex: 0x6B6459)
+    public static let inkSoft = Color(hex: 0x625B50)
     /// 次要文字（深色）
-    public static let chalkSoft = Color(hex: 0xA9A192)
+    public static let chalkSoft = Color(hex: 0xABA395)
 }
 
 public extension Color {
@@ -53,9 +82,9 @@ public extension Color {
 /// 圆角、间距等尺寸。
 public enum Metrics {
     public static let cardRadius: CGFloat = 24
-    public static let pagePadding: CGFloat = 26
-    public static let cardPadding: CGFloat = 26
-    public static let sectionGap: CGFloat = 36
+    public static let pagePadding: CGFloat = 24
+    public static let cardPadding: CGFloat = 24
+    public static let sectionGap: CGFloat = 28
     public static let itemGap: CGFloat = 12
 }
 
@@ -67,9 +96,9 @@ public enum TypeStyle {
     /// 今日这句（小屏/长句时使用）。
     public static var statementCompact: Font { .system(.title2, design: .serif, weight: .medium) }
     /// 页面标题。
-    public static var title: Font { .system(.title2, weight: .semibold) }
+    public static var title: Font { .system(.title2, design: .serif, weight: .semibold) }
     /// 小节标题。
-    public static var sectionTitle: Font { .system(.headline, weight: .semibold) }
+    public static var sectionTitle: Font { .system(.headline, design: .serif, weight: .semibold) }
     /// 正文。
     public static var body: Font { .system(.body) }
     /// 次要说明。
@@ -78,9 +107,9 @@ public enum TypeStyle {
     public static var label: Font { .system(.caption, weight: .medium) }
 }
 
-// MARK: - 外观
+// MARK: - 外观（支持全 7 套 Grug 一纸一墨配色）
 
-/// 浅色/深色两套 token 的组合。颜色本身都来自 Palette，这里只是按外观挑。
+/// 任意 PaperSurface + ColorScheme 解析出的一套完整纸面配色。
 public struct SurfacePalette: Sendable {
 
     public let background: Color
@@ -88,48 +117,111 @@ public struct SurfacePalette: Sendable {
     public let ink: Color
     public let soft: Color
     public let seal: Color
+    public let isDark: Bool
+    /// 主墨水的 24-bit 十六进制值（供 PencilKit 涂鸦与主纸面「一纸一墨」自动对齐）。
+    public let inkHex: UInt32
 
     public init(colorScheme: ColorScheme) {
-        switch colorScheme {
-        case .dark:
-            background = Palette.cave
-            card = Palette.cardCave
-            ink = Palette.chalk
-            soft = Palette.chalkSoft
-            seal = Palette.sealDark
-        default:
+        self.init(surface: .system, colorScheme: colorScheme)
+    }
+
+    public init(surface: PaperSurface, colorScheme: ColorScheme) {
+        switch surface {
+        case .paper:
             background = Palette.paper
             card = Palette.cardPaper
             ink = Palette.ink
             soft = Palette.inkSoft
             seal = Palette.sealLight
+            isDark = false
+            inkHex = 0x24211D
+        case .cave:
+            background = Palette.cave
+            card = Palette.cardCave
+            ink = Palette.chalk
+            soft = Palette.chalkSoft
+            seal = Palette.sealDark
+            isDark = true
+            inkHex = 0xF0ECE2
+        case .forest:
+            background = Palette.forestPaper
+            card = Palette.forestCard
+            ink = Palette.forestInk
+            soft = Palette.forestSoft
+            seal = Palette.forestSeal
+            isDark = true
+            inkHex = 0xF4EFE2
+        case .sky:
+            background = Palette.skyPaper
+            card = Palette.skyCard
+            ink = Palette.skyInk
+            soft = Palette.skySoft
+            seal = Palette.skySeal
+            isDark = false
+            inkHex = 0x142230
+        case .mint:
+            background = Palette.mintPaper
+            card = Palette.mintCard
+            ink = Palette.mintInk
+            soft = Palette.mintSoft
+            seal = Palette.mintSeal
+            isDark = false
+            inkHex = 0x1B3327
+        case .dusk:
+            background = Palette.duskPaper
+            card = Palette.duskCard
+            ink = Palette.duskInk
+            soft = Palette.duskSoft
+            seal = Palette.duskSeal
+            isDark = true
+            inkHex = 0xF69D59
+        case .system:
+            if colorScheme == .dark {
+                background = Palette.cave
+                card = Palette.cardCave
+                ink = Palette.chalk
+                soft = Palette.chalkSoft
+                seal = Palette.sealDark
+                isDark = true
+                inkHex = 0xF0ECE2
+            } else {
+                background = Palette.paper
+                card = Palette.cardPaper
+                ink = Palette.ink
+                soft = Palette.inkSoft
+                seal = Palette.sealLight
+                isDark = false
+                inkHex = 0x24211D
+            }
         }
     }
 
-    /// 卡片外框线（很淡的一圈墨）。
-    public var hairline: Color { ink.opacity(0.10) }
+    /// 卡片/区块外框线（很淡的一圈墨）。
+    public var hairline: Color { ink.opacity(isDark ? 0.16 : 0.12) }
 
     /// 分类印记的底色。
-    public var chipFill: Color { soft.opacity(0.14) }
+    public var chipFill: Color { ink.opacity(isDark ? 0.12 : 0.08) }
+
+    /// 纸面颗粒色。
+    public var grain: Color { ink.opacity(isDark ? 0.06 : 0.045) }
 }
 
 public extension View {
     /// 用 `@Environment(\.colorScheme)` 取一份配色方案。
-    func surfacePalette(_ colorScheme: ColorScheme) -> SurfacePalette {
-        SurfacePalette(colorScheme: colorScheme)
+    func surfacePalette(_ colorScheme: ColorScheme, surface: PaperSurface = .system) -> SurfacePalette {
+        SurfacePalette(surface: surface, colorScheme: colorScheme)
     }
 }
 
 // MARK: - Grug 手绘层（只用 SwiftUI，不引入 PencilKit / SwiftData）
 
 /// 一笔手画的框：四条边都不是直线，顶点还错开一点点、首尾不严丝合缝。
-/// 用作卡片、输入框、按钮的描边，代替规规矩矩的 `strokeBorder`。
-public struct SketchFrame: Shape {
+public struct SketchFrame: Shape, Sendable {
 
     /// 抖动的强弱，传 0 就回到直线。
-    public var wobble: CGFloat
+    public let wobble: CGFloat
     /// 固定种子：同一张卡片每帧都画成同一副样子，不闪。
-    public var seed: CGFloat
+    public let seed: CGFloat
 
     public init(wobble: CGFloat = 2.2, seed: CGFloat = 0) {
         self.wobble = wobble
@@ -142,12 +234,10 @@ public struct SketchFrame: Shape {
         let w = rect.width
         let h = rect.height
         let s = seed
-        /// 用几个正弦拼出「像手抖、又不乱」的偏移。
         func j(_ t: CGFloat, _ phase: CGFloat) -> CGFloat {
             wobble * (sin(t * 0.9 + phase + s) * 0.6 + sin(t * 2.3 + phase * 1.7 + s * 1.3) * 0.4)
         }
 
-        // 顶边：从左到右，中间上下偏一点
         let topStart = CGPoint(x: rect.minX + j(0, 0), y: rect.minY + j(0, 1.1))
         path.move(to: topStart)
         path.addCurve(
@@ -155,19 +245,16 @@ public struct SketchFrame: Shape {
             control1: CGPoint(x: rect.minX + w * 0.34, y: rect.minY + j(1.2, 0.2)),
             control2: CGPoint(x: rect.minX + w * 0.68, y: rect.minY + j(0.8, 2.9))
         )
-        // 右边：从上到下
         path.addCurve(
             to: CGPoint(x: rect.maxX + j(1.4, 3.1), y: rect.maxY + j(0.6, 1.7)),
             control1: CGPoint(x: rect.maxX + j(0.5, 4.2), y: rect.minY + h * 0.35),
             control2: CGPoint(x: rect.maxX + j(1.9, 0.9), y: rect.minY + h * 0.66)
         )
-        // 底边：从右到左
         path.addCurve(
             to: CGPoint(x: rect.minX + j(2.6, 0.3), y: rect.maxY + j(1.8, 3.3)),
             control1: CGPoint(x: rect.minX + w * 0.66, y: rect.maxY + j(0.7, 1.1)),
             control2: CGPoint(x: rect.minX + w * 0.32, y: rect.maxY + j(1.5, 2.2))
         )
-        // 左边：从下到上，收在起点旁边留个小口子
         path.addCurve(
             to: CGPoint(x: rect.minX + j(0.3, 2.0) + 1.5, y: rect.minY + j(0, 1.1) + 1.5),
             control1: CGPoint(x: rect.minX + j(1.7, 0.5), y: rect.minY + h * 0.68),
@@ -178,8 +265,8 @@ public struct SketchFrame: Shape {
 }
 
 /// 一条手画的下划线：中间略轻、两头略重，像随手划的一道。
-public struct SketchUnderline: Shape {
-    public var seed: CGFloat
+public struct SketchUnderline: Shape, Sendable {
+    public let seed: CGFloat
     public init(seed: CGFloat = 0) { self.seed = seed }
 
     public func path(in rect: CGRect) -> Path {
@@ -197,8 +284,8 @@ public struct SketchUnderline: Shape {
 }
 
 /// 一条手画的竖线（时间线用）：上下不直，微微晃。
-public struct SketchLine: Shape {
-    public var seed: CGFloat
+public struct SketchLine: Shape, Sendable {
+    public let seed: CGFloat
     public init(seed: CGFloat = 0) { self.seed = seed }
 
     public func path(in rect: CGRect) -> Path {
@@ -258,8 +345,7 @@ public struct SketchCardBackground: View {
     }
 }
 
-/// 纸面的细颗粒：几粒几乎看不见的小点，给暖白纸一点「摸得到」的温度。
-/// 用定长数组画，纯 `Canvas`，不读图、不发请求。
+/// 纸面的细颗粒：几粒几乎看不见的小点，给纸面一点「摸得到」的温度。
 public struct PaperGrain: View {
     public var color: Color
     public var density: Int
@@ -273,7 +359,6 @@ public struct PaperGrain: View {
         Canvas { context, size in
             guard size.width > 0, size.height > 0, density > 0 else { return }
             for index in 0..<density {
-                // 用下标拼出伪随机的位子（每粒点是确定性的）
                 let fx = CGFloat((index &* 37) % 97) / 97.0
                 let fy = CGFloat((index &* 59) % 89) / 89.0
                 let jitterX = CGFloat((index &* 13) % 7) * 1.1
@@ -292,19 +377,21 @@ public struct PaperGrain: View {
     }
 }
 
-/// 整页用的「暖白纸」底：纸色 + 细颗粒。页面 ZStack 最底层铺它。
+/// 整页用的纸底：支持全部 7 套 Grug 一纸一墨配色 + 细颗粒。
 public struct PaperBackground: View {
+    public var surface: PaperSurface
     public var colorScheme: ColorScheme
-    public init(colorScheme: ColorScheme) { self.colorScheme = colorScheme }
+
+    public init(colorScheme: ColorScheme, surface: PaperSurface = .system) {
+        self.colorScheme = colorScheme
+        self.surface = surface
+    }
 
     public var body: some View {
-        let palette = SurfacePalette(colorScheme: colorScheme)
+        let palette = SurfacePalette(surface: surface, colorScheme: colorScheme)
         ZStack {
             palette.background
-            PaperGrain(
-                color: palette.ink.opacity(colorScheme == .dark ? 0.05 : 0.045),
-                density: 46
-            )
+            PaperGrain(color: palette.grain, density: 46)
         }
         .ignoresSafeArea()
     }

@@ -4,21 +4,17 @@
 //  「分享卡片」弹窗——把当前的语录印成一张竖版小卡片，
 //  选一套纸、决定要不要带上涂鸦和随感，然后分享出去或存进相册。
 //
-//  用到的 Photos / UIKit 都在这一层（XiaoShiJi/），不进 Shared/。
-//
 
 import SwiftUI
 import UIKit
 import Photos
 import PencilKit
 
-// MARK: - 相册保存
+// MARK: - 相册保存（nonisolated，避免 PHPhotoLibrary 后台队列与 @MainActor 冲突）
 
-/// 保存卡片到相册：先问能不能加照片，再写，结果说清楚。
-@MainActor
 enum ShareCardSaver {
 
-    enum Outcome: Equatable {
+    enum Outcome: Equatable, Sendable {
         case saved
         case noPermission
         case failed
@@ -36,8 +32,18 @@ enum ShareCardSaver {
             return .noPermission
         }
         do {
-            try await PHPhotoLibrary.shared().performChanges {
-                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                PHPhotoLibrary.shared().performChanges({
+                    PHAssetChangeRequest.creationRequestForAsset(from: image)
+                }, completionHandler: { success, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else if success {
+                        continuation.resume()
+                    } else {
+                        continuation.resume(throwing: NSError(domain: "ShareCardSaver", code: -1))
+                    }
+                })
             }
             return .saved
         } catch {
@@ -55,25 +61,35 @@ struct ShareCardSheet: View {
     let onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dismiss) private var dismiss
+    @Environment(PreferencesStore.self) private var preferences
 
     @State private var theme: ShareCardTheme = .cream
-    @State private var showsDoodle = true
-    @State private var showsNote = true
+    @State private var didInitTheme = false
+    @State private var showsDoodle: Bool
+    @State private var showsNote: Bool
     @State private var rendered: UIImage?
     @State private var isSaving = false
     @State private var hint: String?
     @State private var hintIsError = false
     @State private var hintTask: Task<Void, Never>?
 
-    private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
+    init(content: ShareCardContent, onClose: @escaping () -> Void) {
+        self.content = content
+        self.onClose = onClose
+        self._showsDoodle = State(initialValue: !content.drawing.strokes.isEmpty)
+        self._showsNote = State(initialValue: !content.noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private var palette: SurfacePalette {
+        SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
+    }
 
     var body: some View {
         ZStack {
-            PaperBackground(colorScheme: colorScheme)
+            PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 20) {
                     header
                     preview
                     themeRow
@@ -87,7 +103,13 @@ struct ShareCardSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .onAppear { refreshRender() }
+        .onAppear {
+            if !didInitTheme {
+                didInitTheme = true
+                theme = ShareCardTheme.from(surface: preferences.surface, colorScheme: colorScheme)
+            }
+            refreshRender()
+        }
         .onChange(of: theme) { _, _ in refreshRender() }
         .onChange(of: showsDoodle) { _, _ in refreshRender() }
         .onChange(of: showsNote) { _, _ in refreshRender() }
@@ -112,10 +134,8 @@ struct ShareCardSheet: View {
             Spacer()
             Button {
                 onClose()
-                dismiss()
             } label: {
-                Text("收起")
-                    .font(TypeStyle.label)
+                GrugIcon(.close, size: 18)
                     .foregroundStyle(palette.soft)
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
@@ -125,27 +145,33 @@ struct ShareCardSheet: View {
         }
     }
 
-    // MARK: 预览
+    // MARK: 等比预览（彻底修复裁切，按 300/360 等比缩放展示完整 4:5 卡片）
 
     private var preview: some View {
-        ZStack {
-            SketchFrame(wobble: 3.0, seed: 0.5)
-                .fill(palette.card.opacity(0.55))
+        let previewWidth: CGFloat = 300
+        let scale = previewWidth / ShareCardView.baseWidth
+        let previewHeight = ShareCardView.baseHeight * scale
+
+        return ZStack {
+            SketchFrame(wobble: 2.6, seed: 0.5)
+                .fill(palette.card.opacity(0.45))
+
             ShareCardView(
                 content: content,
                 theme: theme,
                 showsDoodle: showsDoodle,
                 showsNote: showsNote
             )
-            .frame(width: 300, height: 375)
-            .clipShape(SketchFrame(wobble: 2.2, seed: 0.5))
-            .shadow(color: .black.opacity(0.10), radius: 14, y: 6)
+            .scaleEffect(scale)
+            .frame(width: previewWidth, height: previewHeight)
+            .clipShape(SketchFrame(wobble: 2.0, seed: 0.5))
+            .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 16)
+        .padding(.vertical, 14)
         .overlay(
-            SketchFrame(wobble: 3.0, seed: 0.5)
-                .stroke(palette.ink.opacity(0.22), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            SketchFrame(wobble: 2.6, seed: 0.5)
+                .stroke(palette.ink.opacity(0.20), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
         )
     }
 
@@ -157,11 +183,12 @@ struct ShareCardSheet: View {
                 .font(TypeStyle.sectionTitle)
                 .foregroundStyle(palette.ink)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     ForEach(ShareCardTheme.allCases) { item in
                         themeChip(item)
                     }
                 }
+                .padding(.horizontal, 2)
                 .padding(.vertical, 4)
             }
         }
@@ -172,29 +199,29 @@ struct ShareCardSheet: View {
         return Button {
             theme = item
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 7) {
                 ZStack {
-                    SketchFrame(wobble: 2.0, seed: 3.1)
+                    SketchFrame(wobble: 1.8, seed: 3.1)
                         .fill(item.paper)
                     SketchUnderline(seed: 2.0)
-                        .stroke(item.seal.opacity(0.8), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
-                        .frame(width: 26, height: 6)
+                        .stroke(item.ink.opacity(0.85), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                        .frame(width: 24, height: 6)
                 }
-                .frame(width: 58, height: 44)
+                .frame(width: 54, height: 40)
                 .overlay(
-                    SketchFrame(wobble: 2.0, seed: 3.1)
-                        .stroke(item.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    SketchFrame(wobble: 1.8, seed: 3.1)
+                        .stroke(item.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
                 )
                 Text(item.title)
                     .font(TypeStyle.label)
                     .foregroundStyle(selected ? palette.ink : palette.soft)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 9)
             .background(
                 SketchCardBackground(
                     fill: selected ? palette.seal.opacity(0.12) : palette.card,
-                    border: selected ? palette.seal.opacity(0.55) : palette.ink.opacity(0.20),
+                    border: selected ? palette.seal.opacity(0.60) : palette.ink.opacity(0.20),
                     lineWidth: selected ? 1.7 : 1.3,
                     seed: 4.7
                 )
@@ -210,20 +237,22 @@ struct ShareCardSheet: View {
     // MARK: 是否附带涂鸦 / 随感
 
     private var toggles: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             toggleRow(
                 title: "带上涂鸦",
                 detail: content.drawing.strokes.isEmpty ? "这一块还没涂过，画了才有。" : "把随手画的笔迹印上去。",
                 enabled: !content.drawing.strokes.isEmpty,
                 isOn: $showsDoodle,
-                icon: "scribble.variable"
+                icon: .pen
             )
             toggleRow(
                 title: "带上随感",
-                detail: content.noteText.isEmpty ? "还没写随感，写了才有。" : "把写下的那几句话印上去。",
-                enabled: !content.noteText.isEmpty,
+                detail: content.noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? "还没写随感，写了才有。"
+                    : "把写下的那几句话印上去。",
+                enabled: !content.noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 isOn: $showsNote,
-                icon: "pencil.line"
+                icon: .pencil
             )
         }
     }
@@ -233,13 +262,16 @@ struct ShareCardSheet: View {
         detail: String,
         enabled: Bool,
         isOn: Binding<Bool>,
-        icon: String
+        icon: GrugIconKind
     ) -> some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Label(title, systemImage: icon)
-                    .font(TypeStyle.body.weight(.medium))
-                    .foregroundStyle(enabled ? palette.ink : palette.soft.opacity(0.7))
+                HStack(spacing: 6) {
+                    GrugIcon(icon, size: 15)
+                    Text(title)
+                        .font(TypeStyle.body.weight(.medium))
+                }
+                .foregroundStyle(enabled ? palette.ink : palette.soft.opacity(0.7))
                 Text(detail)
                     .font(TypeStyle.footnote)
                     .foregroundStyle(palette.soft)
@@ -273,19 +305,22 @@ struct ShareCardSheet: View {
                     item: Image(uiImage: rendered),
                     preview: SharePreview("小石记 · 今日一句", image: Image(uiImage: rendered))
                 ) {
-                    Label("分享出去", systemImage: "square.and.arrow.up")
-                        .font(TypeStyle.label.weight(.semibold))
-                        .foregroundStyle(palette.card)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(
-                            SketchCardBackground(
-                                fill: palette.ink,
-                                border: palette.ink,
-                                lineWidth: 1.6,
-                                seed: 7.9
-                            )
-                            .padding(4)
+                    HStack(spacing: 8) {
+                        GrugIcon(.share, size: 16)
+                        Text("分享出去")
+                            .font(TypeStyle.label.weight(.semibold))
+                    }
+                    .foregroundStyle(palette.background)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(
+                        SketchCardBackground(
+                            fill: palette.ink,
+                            border: palette.ink,
+                            lineWidth: 1.6,
+                            seed: 7.9
                         )
+                        .padding(4)
+                    )
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("分享这张卡片")
@@ -299,7 +334,7 @@ struct ShareCardSheet: View {
                         ProgressView()
                             .tint(palette.seal)
                     } else {
-                        Image(systemName: "square.and.arrow.down")
+                        GrugIcon(.check, size: 15)
                     }
                     Text(isSaving ? "正在存…" : "存到相册")
                         .font(TypeStyle.label.weight(.semibold))
@@ -324,7 +359,7 @@ struct ShareCardSheet: View {
 
     private func hintLine(_ text: String, isError: Bool) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: isError ? "exclamationmark.circle" : "checkmark.circle")
+            GrugIcon(isError ? .close : .check, size: 14)
                 .foregroundStyle(isError ? palette.seal : palette.ink.opacity(0.7))
             Text(text)
                 .font(TypeStyle.footnote)

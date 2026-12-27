@@ -93,12 +93,12 @@ app/
 
 ## 在 Xcode 里本地编译
 
-前置：macOS、Xcode 16 或更新、[XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）。
+前置：macOS、Xcode 15.4 或更新（已内含 `XiaoShiJi.xcodeproj`，也可按需用 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 从 `project.yml` 重新生成）。
 
 ```bash
-cd app
-xcodegen generate          # 按 project.yml 生成 XiaoShiJi.xcodeproj
 open XiaoShiJi.xcodeproj
+# 如修改了 project.yml，再执行：
+# brew install xcodegen && xcodegen generate && open XiaoShiJi.xcodeproj
 ```
 
 在 Xcode 里：
@@ -106,23 +106,21 @@ open XiaoShiJi.xcodeproj
 1. 选中 **XiaoShiJi** 这个 target，进 *Signing & Capabilities*：
    - Team 选你自己的 Apple ID；
    - 把 Bundle Identifier 改成你自己的（例如 `com.yourname.xiaoshiji`）；
-   - `project.yml` 里的小组件 target 也要改成同一个前缀。
+   - `XiaoShiJiWidget` target 也要改成同一个前缀（`com.yourname.xiaoshiji.widget`）。
 2. **App Group**：两个 target 都要有 *App Groups* 这个能力，并且用同一个组名。
    现在 `project.yml` 与 `Sources/Shared/Support/AppGroup.swift` 里写的是
-   `group.com.example.xiaoshiji` —— 换成你自己的（改完两处要一致，
-   `verify.py` 会检查它们对得上）。
+   `group.com.example.xiaoshiji` —— 真机签名时换成你自己的（免费 Personal Team 调试时可临时在两处移除 App Group 能力，代码已内置本地退化）。
 3. 选一台模拟器或真机，Run（⌘R）。
-4. 想加桌面小组件：长按桌面 → 加号 → 搜「小石记」。
+4. 想加桌面/锁屏小组件：长按桌面或锁屏 → 加号 → 搜「小石记」（支持小号、中号、大号涂鸦组件与锁屏组件）。
 
-真机首次运行会问「是否允许通知」，那是每日提醒要用的；不给也可以正常用，只是不提醒。
+真机首次运行不弹窗要权限，只在你打开「每日提醒」开关时才向系统申请通知权限。
 
 ---
 
 ## 自检
 
 ```bash
-cd app
-python3 Checks/verify.py
+python3 -B Checks/verify.py
 ```
 
 它是**静态**检查，不编译、不跑 App：核对文件在不在、关键符号有没有、

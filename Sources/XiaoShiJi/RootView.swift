@@ -1,7 +1,7 @@
 //
 //  RootView.swift
 //
-//  App 的根：两个页签（今日 / 石匣），一条很轻的底部导航。
+//  App 的根：两个页签（今日 / 石匣），一条很轻的全手绘底部导航。
 //  两个页签同时保持存活（不随切换销毁），避免重复计次或丢失编辑/筛选状态；
 //  进入石匣详情页时自动隐藏底栏，并用 safeAreaInset 配合键盘避让。
 //
@@ -22,17 +22,10 @@ enum RootTab: String, CaseIterable, Identifiable {
         }
     }
 
-    var icon: String {
+    var grugIcon: GrugIconKind {
         switch self {
-        case .today: return "sun.min"
-        case .shelf: return "archivebox"
-        }
-    }
-
-    var selectedIcon: String {
-        switch self {
-        case .today: return "sun.min.fill"
-        case .shelf: return "archivebox.fill"
+        case .today: return .sun
+        case .shelf: return .shelf
         }
     }
 }
@@ -44,11 +37,15 @@ struct RootView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(PreferencesStore.self) private var preferences
     @State private var tab: RootTab = .today
     @State private var shelfPath = NavigationPath()
     @State private var showFallbackBanner = false
 
-    private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
+    private var palette: SurfacePalette {
+        SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
+    }
+
     private var showsTabBar: Bool {
         !(tab == .shelf && !shelfPath.isEmpty)
     }
@@ -87,7 +84,7 @@ struct RootView: View {
                 }
                 .padding(.horizontal, Metrics.pagePadding)
                 .padding(.vertical, 8)
-                .background(palette.seal.opacity(0.12))
+                .background(palette.seal.opacity(0.14))
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -128,13 +125,12 @@ struct RootView: View {
                     }
                 } label: {
                     VStack(spacing: 3) {
-                        Image(systemName: isSelected ? item.selectedIcon : item.icon)
-                            .font(.callout.weight(.medium))
+                        GrugIcon(item.grugIcon, size: 19, lineWidth: isSelected ? 2.0 : 1.5)
                             .rotationEffect(.degrees(isSelected ? -4 : 0))
                         Text(item.title)
-                            .font(.caption2.weight(.medium))
+                            .font(.caption2.weight(isSelected ? .semibold : .medium))
                     }
-                    .foregroundStyle(isSelected ? palette.seal : palette.soft)
+                    .foregroundStyle(isSelected ? palette.ink : palette.soft.opacity(0.75))
                     .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .padding(.top, 6)
@@ -142,13 +138,13 @@ struct RootView: View {
                     .contentShape(Rectangle())
                     .background(
                         SketchCardBackground(
-                            fill: isSelected ? palette.seal.opacity(0.10) : .clear,
-                            border: isSelected ? palette.seal.opacity(0.55) : .clear,
-                            lineWidth: 1.6,
+                            fill: isSelected ? palette.ink.opacity(0.08) : .clear,
+                            border: isSelected ? palette.ink.opacity(0.45) : .clear,
+                            lineWidth: 1.5,
                             seed: 2.4
                         )
-                        .padding(.horizontal, 10)
-                        .padding(.top, 2)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 3)
                         .opacity(isSelected ? 1 : 0)
                     )
                 }
@@ -162,11 +158,10 @@ struct RootView: View {
                 palette.background
                     .opacity(0.97)
                     .ignoresSafeArea(edges: .bottom)
-                // 底栏上沿不是尺子画的直线，而是一道手描的横线
                 SketchUnderline(seed: 1.2)
-                    .stroke(palette.ink.opacity(0.30), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                    .stroke(palette.ink.opacity(0.24), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
                     .frame(height: 4)
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 20)
             }
         )
         .accessibilityElement(children: .contain)

@@ -2,13 +2,7 @@
 //  ShelfScreen.swift
 //
 //  「石匣」——你捡过的石头都在这儿。
-//
-//  两块内容，一个页面：
-//   · 收藏：石匣里存下的句子（StoneShelfItem），按收藏时间倒序；
-//   · 历史：读过的日子（WisdomRecord，readCount > 0），按日子倒序，按月分组。
-//  上面一条很轻的分段切换（收藏 / 历史）、一个中文搜索框、一排分类印记（全部 + 8 个分类）。
-//  点任意一条 → 看详情，可取消收藏、改随感。
-//  空状态有阿砾和一句人话。
+//  完整适配 7 套 Grug 一纸一墨纸面配色与全手绘图标，保留高效缓存搜索与虚拟化时间线。
 //
 
 import SwiftUI
@@ -34,6 +28,7 @@ struct ShelfScreen: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(PreferencesStore.self) private var preferences
 
     @State private var segment: ShelfSegment = .favorites
     @State private var query = ""
@@ -42,16 +37,17 @@ struct ShelfScreen: View {
     @State private var favorites: [ShelfEntry] = []
     @State private var history: [HistoryEntry] = []
 
-    // 缓存筛选与分组结果，避免在 body 每次渲染或每敲一个字时重复查库/重复过滤。
     @State private var visibleFavorites: [ShelfEntry] = []
     @State private var visibleHistory: [HistoryEntry] = []
     @State private var groupedHistory: [HistoryGroup] = []
 
-    private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
+    private var palette: SurfacePalette {
+        SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
+    }
 
     var body: some View {
         ZStack {
-            PaperBackground(colorScheme: colorScheme)
+            PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -62,7 +58,7 @@ struct ShelfScreen: View {
                     content
                 }
                 .padding(.horizontal, Metrics.pagePadding)
-                .padding(.top, 24)
+                .padding(.top, 20)
                 .padding(.bottom, 32)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -102,7 +98,7 @@ struct ShelfScreen: View {
                 } label: {
                     Text(item.title)
                         .font(TypeStyle.label)
-                        .foregroundStyle(selected ? palette.card : palette.soft)
+                        .foregroundStyle(selected ? palette.background : palette.soft)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 40)
                         .background(
@@ -138,8 +134,7 @@ struct ShelfScreen: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.footnote)
+            GrugIcon(.search, size: 15)
                 .foregroundStyle(palette.soft)
                 .accessibilityHidden(true)
             TextField("搜一句、搜分类、搜你那天的随感", text: $query)
@@ -151,9 +146,9 @@ struct ShelfScreen: View {
                 Button {
                     query = ""
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    GrugIcon(.close, size: 14)
                         .foregroundStyle(palette.soft)
-                        .frame(minWidth: 36, minHeight: 36)
+                        .frame(minWidth: 40, minHeight: 40)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -165,12 +160,12 @@ struct ShelfScreen: View {
         .frame(minHeight: 46)
         .background(
             SketchCardBackground(
-                fill: palette.card,
+                fill: palette.card.opacity(0.75),
                 border: palette.ink.opacity(0.26),
-                lineWidth: 1.6,
+                lineWidth: 1.5,
                 seed: 3.8
             )
-            .padding(4)
+            .padding(3)
         )
     }
 
@@ -198,12 +193,12 @@ struct ShelfScreen: View {
                 .font(TypeStyle.label)
                 .foregroundStyle(selected ? palette.seal : palette.soft)
                 .padding(.horizontal, 14)
-                .frame(minHeight: 36)
+                .frame(minHeight: 38)
                 .background(
                     SketchCardBackground(
-                        fill: selected ? palette.seal.opacity(0.12) : palette.card,
+                        fill: selected ? palette.seal.opacity(0.12) : palette.card.opacity(0.65),
                         border: selected ? palette.seal.opacity(0.55) : palette.ink.opacity(0.20),
-                        lineWidth: selected ? 1.7 : 1.3,
+                        lineWidth: selected ? 1.6 : 1.3,
                         seed: 5.4
                     )
                     .padding(3)
@@ -274,6 +269,11 @@ struct ShelfScreen: View {
                         .font(TypeStyle.label)
                         .foregroundStyle(palette.soft)
                 }
+                if entry.hasDoodle {
+                    GrugIcon(.pen, size: 12)
+                        .foregroundStyle(palette.seal)
+                        .accessibilityLabel("已涂鸦")
+                }
                 Spacer()
                 Text("收于 \(DateLabels.day(entry.savedAt))")
                     .font(TypeStyle.label)
@@ -285,12 +285,12 @@ struct ShelfScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             SketchCardBackground(
-                fill: palette.card,
-                border: palette.ink.opacity(0.26),
-                lineWidth: 1.8,
+                fill: palette.card.opacity(0.76),
+                border: palette.ink.opacity(0.24),
+                lineWidth: 1.6,
                 seed: 7.1
             )
-            .padding(5)
+            .padding(4)
         )
     }
 
@@ -350,9 +350,13 @@ struct ShelfScreen: View {
                         .font(TypeStyle.label)
                         .foregroundStyle(palette.soft)
                         .monospacedDigit()
+                    if entry.hasDoodle {
+                        GrugIcon(.pen, size: 12)
+                            .foregroundStyle(palette.soft)
+                            .accessibilityLabel("已涂鸦")
+                    }
                     if entry.isFavorite {
-                        Image(systemName: "seal.fill")
-                            .font(.caption2)
+                        GrugIcon(.sealFilled, size: 12)
                             .foregroundStyle(palette.seal)
                             .accessibilityLabel("已收藏")
                     }
@@ -380,7 +384,7 @@ struct ShelfScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 SketchCardBackground(
-                    fill: palette.card,
+                    fill: palette.card.opacity(0.76),
                     border: palette.ink.opacity(0.20),
                     lineWidth: 1.4,
                     seed: 8.6
@@ -399,7 +403,7 @@ struct ShelfScreen: View {
                 size: 96,
                 mood: .sleepy,
                 lineColor: palette.ink,
-                bodyColor: Palette.stone.opacity(colorScheme == .dark ? 0.30 : 0.22),
+                bodyColor: palette.ink.opacity(palette.isDark ? 0.14 : 0.08),
                 animated: false
             )
             Text(title)
@@ -416,9 +420,9 @@ struct ShelfScreen: View {
         .padding(.horizontal, 18)
         .background(
             SketchCardBackground(
-                fill: palette.card.opacity(0.7),
+                fill: palette.card.opacity(0.60),
                 border: palette.ink.opacity(0.18),
-                lineWidth: 1.6,
+                lineWidth: 1.5,
                 seed: 9.9
             )
             .padding(4)
@@ -448,7 +452,6 @@ struct ShelfScreen: View {
                 || (entry.theme?.title.localizedCaseInsensitiveContains(trimmedQuery) ?? false)
         }
 
-        // history 已按 day 倒序从 SQLite 取出，直接单趟按月分桶即可。
         let now = Date()
         var order: [String] = []
         var buckets: [String: [HistoryEntry]] = [:]
@@ -469,6 +472,14 @@ struct ShelfScreen: View {
         )
         let items = (try? modelContext.fetch(favoritesDescriptor)) ?? []
         let savedIDs = Set(items.map { $0.wisdomID })
+
+        let historyDescriptor = FetchDescriptor<WisdomRecord>(
+            predicate: #Predicate { $0.readCount > 0 },
+            sortBy: [SortDescriptor(\WisdomRecord.day, order: .reverse)]
+        )
+        let records = (try? modelContext.fetch(historyDescriptor)) ?? []
+        let doodledWisdomIDs = Set(records.filter { $0.strokeCount > 0 }.map { $0.wisdomID })
+
         favorites = items.map { item in
             let wisdom = WisdomLibrary.wisdom(id: item.wisdomID)
             return ShelfEntry(
@@ -478,15 +489,11 @@ struct ShelfScreen: View {
                 theme: wisdom?.theme,
                 caption: item.caption,
                 savedAt: item.savedAt,
-                savedOnDay: item.savedOnDay
+                savedOnDay: item.savedOnDay,
+                hasDoodle: doodledWisdomIDs.contains(item.wisdomID)
             )
         }
 
-        let historyDescriptor = FetchDescriptor<WisdomRecord>(
-            predicate: #Predicate { $0.readCount > 0 },
-            sortBy: [SortDescriptor(\WisdomRecord.day, order: .reverse)]
-        )
-        let records = (try? modelContext.fetch(historyDescriptor)) ?? []
         history = records.map { record in
             let wisdom = WisdomLibrary.wisdom(id: record.wisdomID)
             return HistoryEntry(
@@ -498,6 +505,7 @@ struct ShelfScreen: View {
                 theme: wisdom?.theme,
                 note: record.noteText.trimmingCharacters(in: .whitespacesAndNewlines),
                 isFavorite: record.isFavorite || savedIDs.contains(record.wisdomID),
+                hasDoodle: record.strokeCount > 0,
                 lastSeenAt: record.lastSeenAt
             )
         }
@@ -516,6 +524,7 @@ struct ShelfEntry: Identifiable, Sendable {
     let caption: String
     let savedAt: Date
     let savedOnDay: Date
+    let hasDoodle: Bool
 }
 
 struct HistoryEntry: Identifiable, Sendable {
@@ -527,6 +536,7 @@ struct HistoryEntry: Identifiable, Sendable {
     let theme: WisdomTheme?
     let note: String
     let isFavorite: Bool
+    let hasDoodle: Bool
     let lastSeenAt: Date?
 }
 

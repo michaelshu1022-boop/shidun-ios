@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 @MainActor
 struct ReminderSettingsSheet: View {
@@ -13,21 +14,23 @@ struct ReminderSettingsSheet: View {
     let onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(PreferencesStore.self) private var preferences
 
     @State private var scheduler = ReminderScheduler()
     @State private var enabled = false
     @State private var time = Date()
+    @State private var didSyncInitial = false
     @State private var isWorking = false
     @State private var hint: String?
 
-    private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
+    private var palette: SurfacePalette {
+        SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
+    }
 
     var body: some View {
         ZStack {
-            PaperBackground(colorScheme: colorScheme)
+            PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -44,6 +47,7 @@ struct ReminderSettingsSheet: View {
         }
         .task {
             syncFromPreferences()
+            didSyncInitial = true
             await scheduler.refreshPermission()
         }
         .onDisappear { commit() }
@@ -64,10 +68,8 @@ struct ReminderSettingsSheet: View {
             Spacer()
             Button {
                 onClose()
-                dismiss()
             } label: {
-                Text("收起")
-                    .font(TypeStyle.label)
+                GrugIcon(.close, size: 18)
                     .foregroundStyle(palette.soft)
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
@@ -82,9 +84,12 @@ struct ReminderSettingsSheet: View {
     private var switchCard: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Label("每天提醒我一次", systemImage: "bell")
-                    .font(TypeStyle.body.weight(.medium))
-                    .foregroundStyle(palette.ink)
+                HStack(spacing: 6) {
+                    GrugIcon(enabled ? .bellFilled : .bell, size: 16)
+                    Text("每天提醒我一次")
+                        .font(TypeStyle.body.weight(.medium))
+                }
+                .foregroundStyle(palette.ink)
                 Text(enabled ? "每天到点响一声，点开就看到今天那一句。" : "现在是不提醒的。")
                     .font(TypeStyle.footnote)
                     .foregroundStyle(palette.soft)
@@ -95,6 +100,7 @@ struct ReminderSettingsSheet: View {
                 .tint(palette.seal)
                 .accessibilityLabel("每日提醒")
                 .onChange(of: enabled) { _, newValue in
+                    guard didSyncInitial else { return }
                     preferences.reminderEnabled = newValue
                     refreshSchedule()
                 }
@@ -103,9 +109,9 @@ struct ReminderSettingsSheet: View {
         .padding(.vertical, 14)
         .background(
             SketchCardBackground(
-                fill: palette.card,
+                fill: palette.card.opacity(0.78),
                 border: palette.ink.opacity(0.24),
-                lineWidth: 1.6,
+                lineWidth: 1.5,
                 seed: 1.3
             )
             .padding(4)
@@ -116,9 +122,13 @@ struct ReminderSettingsSheet: View {
 
     private var timeCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("提醒时间", systemImage: "clock")
-                .font(TypeStyle.sectionTitle)
-                .foregroundStyle(palette.ink)
+            HStack(spacing: 6) {
+                GrugIcon(.history, size: 16)
+                Text("提醒时间")
+                    .font(TypeStyle.sectionTitle)
+            }
+            .foregroundStyle(palette.ink)
+
             DatePicker(
                 "每天几点提醒",
                 selection: $time,
@@ -128,20 +138,22 @@ struct ReminderSettingsSheet: View {
             .datePickerStyle(.compact)
             .tint(palette.seal)
             .onChange(of: time) { _, newValue in
+                guard didSyncInitial else { return }
                 preferences.reminderMinutes = minutes(from: newValue)
                 refreshSchedule()
             }
             Text("现在设的是 \(clockText)。")
                 .font(TypeStyle.footnote)
                 .foregroundStyle(palette.soft)
+                .monospacedDigit()
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             SketchCardBackground(
-                fill: palette.card,
+                fill: palette.card.opacity(0.78),
                 border: palette.ink.opacity(0.24),
-                lineWidth: 1.6,
+                lineWidth: 1.5,
                 seed: 3.7
             )
             .padding(4)
@@ -152,25 +164,30 @@ struct ReminderSettingsSheet: View {
 
     private var deniedCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("系统暂时没让「小石记」发提醒", systemImage: "bell.slash")
-                .font(TypeStyle.body.weight(.medium))
-                .foregroundStyle(palette.seal)
+            HStack(spacing: 6) {
+                GrugIcon(.bell, size: 16)
+                Text("系统暂时没让「小石记」发提醒")
+                    .font(TypeStyle.body.weight(.medium))
+            }
+            .foregroundStyle(palette.seal)
+
             Text("提醒要靠系统的通知权限。去「设置」里把「通知」打开，回来这里就会自动排好。")
                 .font(TypeStyle.footnote)
                 .foregroundStyle(palette.soft)
                 .fixedSize(horizontal: false, vertical: true)
+
             Button {
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     openURL(url)
                 }
             } label: {
-                Label("去系统设置打开", systemImage: "gearshape")
+                Text("去系统设置打开")
                     .font(TypeStyle.label.weight(.semibold))
                     .foregroundStyle(palette.seal)
                     .frame(maxWidth: .infinity, minHeight: 46)
                     .background(
                         SketchCardBackground(
-                            fill: palette.card,
+                            fill: palette.card.opacity(0.82),
                             border: palette.seal.opacity(0.55),
                             lineWidth: 1.6,
                             seed: 5.2
@@ -185,7 +202,7 @@ struct ReminderSettingsSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             SketchCardBackground(
-                fill: palette.card,
+                fill: palette.card.opacity(0.78),
                 border: palette.seal.opacity(0.35),
                 lineWidth: 1.6,
                 seed: 7.4
@@ -207,8 +224,8 @@ struct ReminderSettingsSheet: View {
             }
         } else if let hint {
             HStack(spacing: 8) {
-                Image(systemName: "checkmark.circle")
-                    .foregroundStyle(palette.ink.opacity(0.7))
+                GrugIcon(.check, size: 14)
+                    .foregroundStyle(palette.ink.opacity(0.75))
                 Text(hint)
                     .font(TypeStyle.footnote)
                     .foregroundStyle(palette.ink)
@@ -218,7 +235,7 @@ struct ReminderSettingsSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 SketchCardBackground(
-                    fill: palette.card,
+                    fill: palette.card.opacity(0.75),
                     border: palette.ink.opacity(0.18),
                     lineWidth: 1.4,
                     seed: 9.1

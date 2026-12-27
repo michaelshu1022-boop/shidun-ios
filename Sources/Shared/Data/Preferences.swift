@@ -13,19 +13,36 @@ import Observation
 import WidgetKit
 #endif
 
-/// 纸面主题（对应 DESIGN.md 的「纸面」概念：米纸 / 暗洞 / 跟随系统）。
+/// 纸面主题（Grug 式一纸一墨：跟随系统 / 白纸 / 暗洞 / 松林 / 晴空 / 薄荷 / 夜海）。
 public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable {
+    case system
     case paper
     case cave
-    case system
+    case forest
+    case sky
+    case mint
+    case dusk
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
-        case .paper: return "米纸"
+        case .system: return "随系统"
+        case .paper: return "暖白纸"
         case .cave: return "暗洞"
-        case .system: return "跟随系统"
+        case .forest: return "松林"
+        case .sky: return "晴空"
+        case .mint: return "薄荷"
+        case .dusk: return "夜海"
+        }
+    }
+
+    /// 在 SwiftUI 中是否强制深色或浅色外观（`.system` 交回系统）。
+    public var prefersDarkInterface: Bool? {
+        switch self {
+        case .system: return nil
+        case .paper, .sky, .mint: return false
+        case .cave, .forest, .dusk: return true
         }
     }
 }
@@ -41,9 +58,9 @@ public enum PenWidth: String, CaseIterable, Codable, Identifiable, Sendable {
     /// 实际笔宽（pt）。
     public var points: CGFloat {
         switch self {
-        case .thin: return 2.0
-        case .medium: return 4.5
-        case .thick: return 8.0
+        case .thin: return 2.2
+        case .medium: return 4.2
+        case .thick: return 7.6
         }
     }
 
@@ -76,7 +93,7 @@ public final class PreferencesStore {
 
     // MARK: - 值
 
-    /// 纸面主题（默认跟随系统，使系统浅色/深色外观自然生效）。
+    /// 纸面主题（默认跟随系统，使系统浅色/深色外观自然生效；随时可在今日页一键换色）。
     public var surface: PaperSurface {
         didSet {
             defaults.set(surface.rawValue, forKey: Key.surface)
@@ -113,7 +130,7 @@ public final class PreferencesStore {
         didSet { defaults.set(hapticsEnabled, forKey: Key.haptics) }
     }
 
-    /// 是否已经完成第一次打开时的引导（下一节点用）。
+    /// 是否已经完成第一次打开时的引导。
     public var hasFinishedFirstRun: Bool {
         didSet { defaults.set(hasFinishedFirstRun, forKey: Key.hasFinishedFirstRun) }
     }

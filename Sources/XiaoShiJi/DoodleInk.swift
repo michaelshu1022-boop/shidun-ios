@@ -2,12 +2,13 @@
 //  DoodleInk.swift
 //
 //  涂鸦用的「暖色墨水」：色板 + 笔具。
-//  颜色都是低饱和的矿物/植物色，放在米纸与炭灰上都柔和，不会跳出画面的纸感。
-//  每个颜色都给浅色/深色两套值，深色纸面上提亮一点，笔画才看得清。
+//  首支「随纸墨」自动与当前 Grug 纸面（暖白/暗洞/松林/晴空/薄荷/夜海）的主墨色一致，
+//  保证落笔即「一纸一墨」，同时保留矿物/植物色点缀。
 //
 
 import SwiftUI
 import PencilKit
+import UIKit
 
 /// 一支笔。`PenTool` 管笔具种类，`DoodleInk` 管颜色，两者在工具栏上分开选。
 public enum PenTool: String, CaseIterable, Identifiable, Sendable {
@@ -30,10 +31,19 @@ public enum PenTool: String, CaseIterable, Identifiable, Sendable {
 
     public var hint: String {
         switch self {
-        case .pen: return "钢笔：笔画清晰，适合写字"
+        case .pen: return "钢笔：笔画清晰，适合写字画线"
         case .pencil: return "铅笔：轻一点，像草稿"
         case .marker: return "马克笔：半透明，适合画块面"
         case .eraser: return "橡皮：擦掉画错的地方"
+        }
+    }
+
+    public var grugIcon: GrugIconKind {
+        switch self {
+        case .pen: return .pen
+        case .pencil: return .pencil
+        case .marker: return .marker
+        case .eraser: return .eraser
         }
     }
 
@@ -46,8 +56,7 @@ public enum PenTool: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// iOS 16+ 的 `PKToolPicker` 里对应的工具（橡皮单独构造）。
-    @available(iOS 16.0, *)
+    /// 构造 PencilKit 工具（橡皮为矢量擦除）。
     public func makePKTool(color: UIColor, width: CGFloat) -> PKTool {
         switch self {
         case .pen:
@@ -55,7 +64,7 @@ public enum PenTool: String, CaseIterable, Identifiable, Sendable {
         case .pencil:
             return PKInkingTool(.pencil, color: color, width: width)
         case .marker:
-            return PKInkingTool(.marker, color: color, width: width * 1.4)
+            return PKInkingTool(.marker, color: color, width: width * 1.45)
         case .eraser:
             return PKEraserTool(.vector)
         }
@@ -76,7 +85,7 @@ public enum DoodleInk: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .warmInk: return "暖墨"
+        case .warmInk: return "随纸墨"
         case .cinnabar: return "朱砂红"
         case .stoneBlue: return "石青"
         case .mossGreen: return "苔绿"
@@ -86,30 +95,45 @@ public enum DoodleInk: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// 浅色纸面上的颜色。
     private var lightHex: UInt32 {
         switch self {
-        case .warmInk: return 0x2F2B26
+        case .warmInk: return 0x24211D
         case .cinnabar: return 0xC9522C
-        case .stoneBlue: return 0x4A6B78
-        case .mossGreen: return 0x5C6E4A
-        case .ochre: return 0xB07B3A
-        case .clayBrown: return 0x8A5A3B
+        case .stoneBlue: return 0x3D5E6B
+        case .mossGreen: return 0x4E613E
+        case .ochre: return 0xA36E2D
+        case .clayBrown: return 0x7D4F32
         case .riceWhite: return 0xEDE7DA
         }
     }
 
-    /// 深色纸面上的颜色（提亮一档，米白改成暖灰墨）。
     private var darkHex: UInt32 {
         switch self {
-        case .warmInk: return 0xE4DCCB
-        case .cinnabar: return 0xE2704A
-        case .stoneBlue: return 0x8AAEBE
-        case .mossGreen: return 0x9DB184
-        case .ochre: return 0xD9A75C
-        case .clayBrown: return 0xC08A63
-        case .riceWhite: return 0xF7F2E7
+        case .warmInk: return 0xF0ECE2
+        case .cinnabar: return 0xEC7A54
+        case .stoneBlue: return 0x93BACB
+        case .mossGreen: return 0xA8BE8E
+        case .ochre: return 0xE2B165
+        case .clayBrown: return 0xCA946C
+        case .riceWhite: return 0xFAF7F0
         }
+    }
+
+    public func color(for palette: SurfacePalette) -> Color {
+        if self == .warmInk {
+            return palette.ink
+        }
+        return Color(hex: palette.isDark ? darkHex : lightHex)
+    }
+
+    public func uiColor(for palette: SurfacePalette) -> UIColor {
+        let hex = self == .warmInk ? palette.inkHex : (palette.isDark ? darkHex : lightHex)
+        return UIColor(
+            red: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1
+        )
     }
 
     public func color(for colorScheme: ColorScheme) -> Color {
@@ -126,6 +150,5 @@ public enum DoodleInk: String, CaseIterable, Identifiable, Sendable {
         )
     }
 
-    /// 深色纸面上「米白」那支其实也看得见，但要让色点在小圆里有边。
     public var needsStrokeOnLight: Bool { self == .riceWhite }
 }

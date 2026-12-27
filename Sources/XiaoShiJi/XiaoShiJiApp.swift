@@ -41,13 +41,12 @@ struct XiaoShiJiApp: App {
         .modelContainer(container)
     }
 
-    /// 纸面主题 → 系统配色方案。
+    /// 纸面主题 → 系统配色方案（保证浅色纸面配深色状态栏，深色/森林/夜海配浅色状态栏）。
     @MainActor
     private var colorScheme: ColorScheme? {
-        switch preferences.surface {
-        case .paper: return .light
-        case .cave: return .dark
-        case .system: return nil
+        guard let prefersDark = preferences.surface.prefersDarkInterface else {
+            return nil
         }
+        return prefersDark ? .dark : .light
     }
 }

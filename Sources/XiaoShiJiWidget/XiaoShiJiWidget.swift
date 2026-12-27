@@ -1,26 +1,25 @@
 //
 //  XiaoShiJiWidget.swift
 //
-//  桌面小组件：只显示今天这一句（不点开也能看到）。
-//  与 App 共用 Sources/Shared 里的语录库、每日映射、偏好与主题，
-//  文字、暖白纸张与手绘线条都和主 App 一致。
-//
-//  这里不引入 PencilKit、主 App 的视图或 UIKit 之外的额外依赖；
-//  「阿砾」只留一个轻量的单线轮廓（`WidgetAliyi`，就画在本文件里），
-//  因为它只需要「趴在纸角上的一小块石头」那么多，不用整套画法。
+//  桌面与锁屏小组件：支持小号、中号、大号（展示当日涂鸦画作 + 语录）以及锁屏矩形小组件。
+//  与 App 共用 Sources/Shared 里的语录库、每日映射、偏好、手绘图标与 7 套 Grug 纸面主题；
+//  大号组件直接读 App Group 里的轻量涂鸦 PNG，不引入 SwiftData 或 PencilKit，内存占用极低。
 //
 
 import WidgetKit
 import SwiftUI
+import UIKit
 
 // MARK: - 时间线条目
 
 struct WisdomEntry: TimelineEntry {
     let date: Date
+    let dayNumber: Int
     let text: String
     let themeTitle: String
     let dayLabel: String
     let surface: PaperSurface
+    let doodlePath: String?
 }
 
 // MARK: - 时间线
@@ -31,10 +30,12 @@ struct WisdomProvider: TimelineProvider {
         let first = WisdomLibrary.all.first ?? .placeholder
         return WisdomEntry(
             date: Date(),
+            dayNumber: 0,
             text: first.text,
             themeTitle: first.theme.title,
             dayLabel: "今天",
-            surface: .system
+            surface: .system,
+            doodlePath: nil
         )
     }
 
@@ -43,19 +44,20 @@ struct WisdomProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<WisdomEntry>) -> Void) {
-        // 一次排 7 天作为离线缓冲，但刷新策略设为次日零点后更新，
-        // 这样既能及时感知时区/主题变化，离线或系统限流时也能按日自动切换。
         let now = Date()
         let daily = DailyWisdom(calendar: .autoupdatingCurrent)
         let surface = PreferencesStore.snapshot().surface
         let upcoming = daily.upcoming(from: now, days: 7)
-        let entries = upcoming.map { item in
-            WisdomEntry(
+        let entries = upcoming.map { item -> WisdomEntry in
+            let dayNum = daily.dayNumber(of: item.date)
+            return WisdomEntry(
                 date: item.date,
+                dayNumber: dayNum,
                 text: item.wisdom.text,
                 themeTitle: item.wisdom.theme.title,
                 dayLabel: DateLabels.day(item.date),
-                surface: surface
+                surface: surface,
+                doodlePath: existingDoodlePath(forDayNumber: dayNum)
             )
         }
         let nextRefresh = entries.dropFirst().first?.date ?? now.addingTimeInterval(60 * 60 * 24)
@@ -67,20 +69,29 @@ struct WisdomProvider: TimelineProvider {
         let daily = DailyWisdom(calendar: .autoupdatingCurrent)
         let surface = PreferencesStore.snapshot().surface
         let wisdom = daily.wisdom(on: date)
+        let dayNum = daily.dayNumber(of: date)
         return WisdomEntry(
             date: date,
+            dayNumber: dayNum,
             text: wisdom.text,
             themeTitle: wisdom.theme.title,
             dayLabel: DateLabels.day(date),
-            surface: surface
+            surface: surface,
+            doodlePath: existingDoodlePath(forDayNumber: dayNum)
         )
+    }
+
+    private func existingDoodlePath(forDayNumber dayNumber: Int) -> String? {
+        guard let url = AppGroup.widgetDoodleURL(dayNumber: dayNumber),
+              FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+        return url.path
     }
 }
 
 // MARK: - 小组件里的阿砾（自包含，只一笔轮廓）
 
-/// 桌面上的阿砾：一块歪歪的石头，两只点眼睛，一道小嘴。
-/// 不跑动画、不带状态——小组件只画一帧。
 struct WidgetAliyi: View {
 
     var lineColor: Color
@@ -93,7 +104,6 @@ struct WidgetAliyi: View {
             let h = canvasSize.height
             let lw = max(1.6, w * 0.05)
 
-            // 石头：稍微歪一点，四段曲线拉成鹅卵石
             var body = Path()
             body.move(to: CGPoint(x: w * 0.14, y: h * 0.60))
             body.addCurve(
@@ -125,14 +135,12 @@ struct WidgetAliyi: View {
                 style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round)
             )
 
-            // 两只点眼睛
             let eyeSize = w * 0.085
             for x in [w * 0.38, w * 0.62] {
                 let eye = CGRect(x: x - eyeSize / 2, y: h * 0.46, width: eyeSize, height: eyeSize)
                 context.fill(Path(ellipseIn: eye), with: .color(lineColor))
             }
 
-            // 一道小嘴：往上翘一点
             var mouth = Path()
             mouth.move(to: CGPoint(x: w * 0.42, y: h * 0.64))
             mouth.addQuadCurve(
@@ -158,33 +166,65 @@ struct XiaoShiJiWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var systemColorScheme
 
-    private var effectiveColorScheme: ColorScheme {
-        switch entry.surface {
-        case .paper: return .light
-        case .cave: return .dark
-        case .system: return systemColorScheme
-        }
-    }
-
     private var palette: SurfacePalette {
-        SurfacePalette(colorScheme: effectiveColorScheme)
+        SurfacePalette(surface: entry.surface, colorScheme: systemColorScheme)
     }
 
     var body: some View {
-        ZStack {
-            // 暖白纸 + 一点颗粒（和主 App 的 PaperBackground 同一套手绘层）
-            palette.background
-            PaperGrain(color: palette.ink.opacity(0.05), density: 46)
+        Group {
+            if family == .accessoryRectangular {
+                lockScreenView
+            } else {
+                homeScreenView
+            }
+        }
+        .widgetURL(URL(string: "xiaoshiji://today"))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(entry.dayLabel)，\(entry.themeTitle)：\(entry.text)")
+    }
 
-            VStack(alignment: .leading, spacing: 8) {
+    // MARK: 锁屏小组件
+
+    private var lockScreenView: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                GrugIcon(.sun, size: 11, lineWidth: 1.4)
+                Text("小石记 · \(entry.dayLabel)")
+                    .font(.caption2.weight(.medium))
+            }
+            .opacity(0.75)
+
+            Text(entry.text)
+                .font(.system(.caption, design: .serif, weight: .medium))
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .containerBackground(.clear, for: .widget)
+    }
+
+    // MARK: 主屏幕小/中/大号小组件
+
+    private var homeScreenView: some View {
+        ZStack {
+            palette.background
+            PaperGrain(color: palette.grain, density: family == .systemLarge ? 64 : 42)
+
+            VStack(alignment: .leading, spacing: family == .systemLarge ? 12 : 8) {
                 topRow
+
+                if family == .systemLarge {
+                    largeDoodleArea
+                }
+
                 Text(entry.text)
                     .font(textFont)
                     .foregroundStyle(palette.ink)
-                    .lineSpacing(family == .systemMedium ? 6 : 4)
+                    .lineSpacing(family == .systemSmall ? 4 : 6)
                     .minimumScaleFactor(0.72)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+
                 Spacer(minLength: 0)
                 bottomRow
             }
@@ -192,12 +232,30 @@ struct XiaoShiJiWidgetEntryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(for: .widget) { palette.background }
-        .widgetURL(URL(string: "xiaoshiji://today"))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(entry.dayLabel)，\(entry.themeTitle)：\(entry.text)")
     }
 
-    // MARK: 顶部：分类印记 + 日期
+    /// 大号组件上半屏：有涂鸦展示你的手绘画作，没涂鸦展示大号手绘阿砾。
+    private var largeDoodleArea: some View {
+        ZStack {
+            if let path = entry.doodlePath, let uiImage = UIImage(contentsOfFile: path) {
+                Image(uiImage: uiImage)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .foregroundStyle(palette.ink)
+                    .padding(6)
+            } else {
+                WidgetAliyi(
+                    lineColor: palette.ink,
+                    bodyColor: palette.ink.opacity(0.10),
+                    size: 96
+                )
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 138)
+    }
 
     private var topRow: some View {
         HStack(spacing: 6) {
@@ -220,21 +278,19 @@ struct XiaoShiJiWidgetEntryView: View {
         }
     }
 
-    // MARK: 底部：手画下划线 + 阿砾
-
     private var bottomRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
             SketchUnderline(seed: 1.1)
                 .stroke(palette.seal.opacity(0.55), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
                 .frame(height: 5)
-                .frame(maxWidth: family == .systemMedium ? 150 : 56)
-                .padding(.bottom, family == .systemMedium ? 10 : 2)
+                .frame(maxWidth: family == .systemSmall ? 56 : 150)
+                .padding(.bottom, family == .systemSmall ? 2 : 8)
             Spacer(minLength: 0)
-            if family == .systemMedium {
+            if family == .systemMedium || (family == .systemLarge && entry.doodlePath != nil) {
                 WidgetAliyi(
                     lineColor: palette.ink,
                     bodyColor: palette.ink.opacity(0.10),
-                    size: 46
+                    size: 42
                 )
             }
         }
@@ -244,6 +300,7 @@ struct XiaoShiJiWidgetEntryView: View {
         switch family {
         case .systemSmall: return .system(.footnote, design: .serif, weight: .medium)
         case .systemMedium: return .system(.headline, design: .serif, weight: .medium)
+        case .systemLarge: return .system(.title3, design: .serif, weight: .medium)
         default: return .system(.callout, design: .serif, weight: .medium)
         }
     }
@@ -257,8 +314,8 @@ struct XiaoShiJiWidget: Widget {
             XiaoShiJiWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("今日小石")
-        .description("桌面看一眼今天这一句。")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .description("桌面与锁屏看一眼今天这一句，大号组件还能摆出你的当日涂鸦。")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
         .contentMarginsDisabled()
     }
 }
@@ -266,6 +323,6 @@ struct XiaoShiJiWidget: Widget {
 #Preview(as: .systemSmall) {
     XiaoShiJiWidget()
 } timeline: {
-    WisdomEntry(date: Date(), text: "先做五分钟，做不下去再说。", themeTitle: "动手", dayLabel: "今天", surface: .system)
-    WisdomEntry(date: Date(), text: "着急的时候，先喝口水，不急这三十秒。", themeTitle: "心气", dayLabel: "今天", surface: .system)
+    WisdomEntry(date: Date(), dayNumber: 20454, text: "先做五分钟，做不下去再说。", themeTitle: "动手", dayLabel: "今天", surface: .forest, doodlePath: nil)
+    WisdomEntry(date: Date(), dayNumber: 20455, text: "着急的时候，先喝口水，不急这三十秒。", themeTitle: "心气", dayLabel: "今天", surface: .dusk, doodlePath: nil)
 }
