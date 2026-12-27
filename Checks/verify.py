@@ -338,6 +338,117 @@ def check_resources() -> None:
         src = (ui / name).read_text(encoding="utf-8")
         check("PencilKit" in src, f"{name} 引入了 PencilKit", f"{name} 没有 import PencilKit")
 
+    # ── 节点 4：分享卡片 ──
+    card_view = ui / "ShareCardView.swift"
+    card_sheet = ui / "ShareCardSheet.swift"
+    check(card_view.is_file(), "分享卡片视图 ShareCardView.swift 存在", "缺少 ShareCardView.swift")
+    check(card_sheet.is_file(), "分享弹窗 ShareCardSheet.swift 存在", "缺少 ShareCardSheet.swift")
+
+    if card_view.is_file() and card_sheet.is_file():
+        card_view_src = card_view.read_text(encoding="utf-8")
+        card_sheet_src = card_sheet.read_text(encoding="utf-8")
+
+        check(
+            "ImageRenderer" in card_view_src,
+            "分享卡片用 ImageRenderer 渲染成图",
+            "ShareCardView.swift 没有用 ImageRenderer",
+        )
+        check(
+            "scale" in card_view_src and "3.0" in card_view_src,
+            "分享卡片按 3 倍图（@3x）渲染",
+            "ShareCardView.swift 没有设置 3 倍渲染",
+        )
+
+        # 3~4 套纸张主题：数 ShareCardTheme 的 case 数量
+        theme_block = card_view_src.split("enum ShareCardTheme", 1)[-1].split("var id", 1)[0]
+        case_count = len(re.findall(r"^\s*case\s+\w+", theme_block, flags=re.M))
+        check(
+            3 <= case_count <= 4,
+            f"分享卡片有 {case_count} 套纸张主题",
+            f"分享卡片纸张主题数量不对（{case_count} 套，应为 3~4 套）",
+        )
+
+        check(
+            "PKDrawing" in card_view_src and "drawing.image(" in card_view_src,
+            "分享卡片能把涂鸦（PKDrawing）印到卡片上",
+            "ShareCardView.swift 没有把 PKDrawing 渲染到卡片里",
+        )
+        check(
+            "小石记" in card_view_src,
+            "分享卡片保留品牌落款「小石记」",
+            "分享卡片缺少品牌落款「小石记」",
+        )
+
+        # 原生分享 + 存相册
+        check(
+            "ShareLink" in card_sheet_src,
+            "分享弹窗用 ShareLink 原生分享",
+            "ShareCardSheet.swift 没有用 ShareLink",
+        )
+        check(
+            "PHPhotoLibrary" in card_sheet_src and "creationRequestForAsset" in card_sheet_src,
+            "分享弹窗能保存到相册（Photos）",
+            "ShareCardSheet.swift 没有保存到相册的代码",
+        )
+        check(
+            "requestAuthorization" in card_sheet_src and "addOnly" in card_sheet_src,
+            "存相册前会先申请「添加照片」权限",
+            "ShareCardSheet.swift 没有申请相册权限",
+        )
+
+        # 今日页与详情页都接入了弹窗
+        for label, text in (("TodayScreen", today), ("StoneDetailView", detail)):
+            check(
+                "ShareCardSheet(" in text,
+                f"{label} 接入了分享卡片弹窗",
+                f"{label} 没有接入 ShareCardSheet",
+            )
+            check(
+                "showShareSheet" in text,
+                f"{label} 有分享按钮的开关状态",
+                f"{label} 缺少分享按钮的状态",
+            )
+
+        # 分享卡片文件必须在 XiaoShiJi/ 下，不能进 Shared/；
+        # 而且分享相关代码依赖 UIKit，不该出现在 Shared/ 里。
+        shared_dir = ROOT / "Sources" / "Shared"
+        for name in ("ShareCardView.swift", "ShareCardSheet.swift"):
+            check(
+                not (shared_dir / name).exists(),
+                f"{name} 放在 XiaoShiJi/ 而不是 Shared/",
+                f"{name} 不该放在 Sources/Shared/",
+            )
+        shared_swift = sorted(shared_dir.rglob("*.swift"))
+        uikit_users = [
+            path.name
+            for path in shared_swift
+            if any(word in path.read_text(encoding="utf-8") for word in ("import UIKit", "ShareCard", "ImageRenderer"))
+        ]
+        check(
+            not uikit_users,
+            "Shared/ 里没有 UIKit / 分享卡片渲染代码",
+            f"Shared/ 里出现了不该有的 UIKit / 分享卡片代码：{uikit_users}",
+        )
+        # Theme.swift 只能依赖 SwiftUI（分享卡片的手绘层也从这里来）
+        theme_src = (shared_dir / "Support" / "Theme.swift").read_text(encoding="utf-8")
+        check(
+            "SketchFrame" in theme_src and "PaperGrain" in theme_src,
+            "Theme.swift 提供手绘层（SketchFrame / PaperGrain）",
+            "Theme.swift 缺少分享卡片要用的手绘层",
+        )
+
+    # Info.plist：存相册的用途说明
+    info = plistlib.loads((ROOT / "Resources" / "XiaoShiJi-Info.plist").read_bytes())
+    photo_desc = info.get("NSPhotoLibraryAddUsageDescription", "")
+    check(
+        isinstance(photo_desc, str) and len(photo_desc.strip()) > 0,
+        "Info.plist 有 NSPhotoLibraryAddUsageDescription 中文说明",
+        "Info.plist 缺少 NSPhotoLibraryAddUsageDescription",
+    )
+    if isinstance(photo_desc, str) and photo_desc:
+        has_chinese = any("\u4e00" <= ch <= "\u9fff" for ch in photo_desc)
+        check(has_chinese, "相册用途说明是中文", f"相册用途说明不是中文：{photo_desc}")
+
     # entitlements 里必须有 App Group，并且和 Swift 里的常量对得上
     ent = plistlib.loads((ROOT / "Resources" / "XiaoShiJi.entitlements").read_bytes())
     groups = ent.get("com.apple.security.application-groups", [])

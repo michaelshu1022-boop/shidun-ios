@@ -68,6 +68,7 @@ struct TodayScreen: View {
 
     // 回看往日
     @State private var showPastSheet = false
+    @State private var showShareSheet = false
 
     // 涂鸦
     @State private var isDoodling = false
@@ -187,7 +188,32 @@ struct TodayScreen: View {
             PastDaysSheet()
                 .environment(preferences)
         }
+        .sheet(isPresented: $showShareSheet) {
+            ShareCardSheet(content: shareContent) {
+                showShareSheet = false
+            }
+        }
     }
+
+    /// 今天这张分享卡片的内容：这一句、分类、日期，以及已涂的鸦和写的随感。
+    private var shareContent: ShareCardContent {
+        ShareCardContent(
+            wisdomText: activeWisdom.text,
+            themeTitle: activeWisdom.theme.title,
+            dateLine: Self.shareDateFormatter.string(from: model.dayDate),
+            noteText: (todayRecord?.noteText ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            drawing: todayRecord?.drawing ?? PKDrawing()
+        )
+    }
+
+    /// 卡片上的日期：二〇二六年十二月二十六日。
+    private static let shareDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_Hans_CN")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy年M月d日"
+        return formatter
+    }()
 
     // MARK: - 头部
 
@@ -368,6 +394,7 @@ struct TodayScreen: View {
                     .accessibilityLabel(isDoodling ? "收起涂鸦画布" : "打开涂鸦画布")
                 }
                 favoriteButton
+                shareButton
             }
         }
         .padding(Metrics.cardPadding)
@@ -392,6 +419,21 @@ struct TodayScreen: View {
 
     private var statementFont: Font {
         activeWisdom.text.count <= 22 ? TypeStyle.statement : TypeStyle.statementCompact
+    }
+
+    private var shareButton: some View {
+        Button {
+            showShareSheet = true
+        } label: {
+            Label("分享卡片", systemImage: "square.and.arrow.up")
+                .font(TypeStyle.label)
+                .foregroundStyle(palette.seal)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("把今天这一句做成分享卡片")
     }
 
     private var favoriteButton: some View {

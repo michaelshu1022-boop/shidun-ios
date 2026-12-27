@@ -59,6 +59,8 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>把小石头上的那句话存成一张小卡片，放进你的相册里。</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 小石记</string>
 	<key>NSSupportsLiveActivities</key>

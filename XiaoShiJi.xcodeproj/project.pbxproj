@@ -23,6 +23,7 @@
 		3B19EA8E2DAC760A7B4404E6 /* Wisdom.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 56C69190850FB30BE049C831 /* Wisdom.swift */; };
 		3D1B06F9AF70F924DC25A1FB /* WisdomRecord.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 0CBD717C2A5868D64CBE8898 /* WisdomRecord.swift */; };
 		4111B1732F305F6A13CD3540 /* DailyWisdom.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = C3EF29A228D37362B6A23575 /* DailyWisdom.swift */; };
+		52D7C8A72CE2EDE9C37EF06A /* ShareCardSheet.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 4E3E843D89FD5B6DED0C16DF /* ShareCardSheet.swift */; };
 		58AC44003E26067EF5B2B576 /* XiaoShiJiApp.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 2DD06468A4D92BF915DC03C6 /* XiaoShiJiApp.swift */; };
 		5976C01A5DDEB84611F56B6E /* ReadingSession.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = B15F70D11646B685478CA939 /* ReadingSession.swift */; };
 		5C7E7A5BF291D4083FBEF207 /* DailyWisdomScheduler.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 4128748E944F0C4EB8EF4F3B /* DailyWisdomScheduler.swift */; };
@@ -37,6 +38,7 @@
 		97BBCFCBB1B07320C1E2A8BE /* XiaoShiJiModelContainer.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 84DD591A0A9E45ADE33A419C /* XiaoShiJiModelContainer.swift */; };
 		9A31EC637BB13C77DA462384 /* WisdomLibrary.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = EDE2E4C3827C1D525A39E0A5 /* WisdomLibrary.swift */; };
 		9DE6CCFC806214B479044F9E /* Localizable.strings in Resources-widget */ = {isa = PBXBuildFile; fileRef = 6CD0877E43BEEB97B7DFA872 /* Localizable.strings */; };
+		A1B8384859613DAF8BF6AC65 /* ShareCardView.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 5FE9DD01271CA16945E7B5D2 /* ShareCardView.swift */; };
 		A243300216C7D343F41FA109 /* DailyWisdomScheduler.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 4128748E944F0C4EB8EF4F3B /* DailyWisdomScheduler.swift */; };
 		AF537C5B98AC57057CEE3678 /* DailyWisdom.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = C3EF29A228D37362B6A23575 /* DailyWisdom.swift */; };
 		B4FC2DAC5127BE01045B08E3 /* Theme.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = DB04E09E0E64C87EED13214C /* Theme.swift */; };
@@ -88,10 +90,12 @@
 		2AF82BE4318B1C93B5DBBC89 /* XiaoShiJiWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaoShiJiWidget.swift; sourceTree = "<group>"; };
 		2DD06468A4D92BF915DC03C6 /* XiaoShiJiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaoShiJiApp.swift; sourceTree = "<group>"; };
 		4128748E944F0C4EB8EF4F3B /* DailyWisdomScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWisdomScheduler.swift; sourceTree = "<group>"; };
+		4E3E843D89FD5B6DED0C16DF /* ShareCardSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareCardSheet.swift; sourceTree = "<group>"; };
 		501E5A56CDFBF72D273F5DDC /* WidgetAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WidgetAssets.xcassets; sourceTree = "<group>"; };
 		50ED56DFFE784E5EA24C4CCC /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		55EE8B537E859395911E7931 /* ShelfScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfScreen.swift; sourceTree = "<group>"; };
 		56C69190850FB30BE049C831 /* Wisdom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wisdom.swift; sourceTree = "<group>"; };
+		5FE9DD01271CA16945E7B5D2 /* ShareCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareCardView.swift; sourceTree = "<group>"; };
 		64BE8BE904DED5ED0C637F63 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		682E9D45FF0AD2D73177BA63 /* DateLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateLabels.swift; sourceTree = "<group>"; };
 		6B33B52438091151A1A0D607 /* XiaoShiJi.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XiaoShiJi.entitlements; sourceTree = "<group>"; };
@@ -182,6 +186,8 @@
 				EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */,
 				879D0D23F7D2113121680D57 /* DoodlePad.swift */,
 				8B106E7EEF250D5A4615C69B /* RootView.swift */,
+				4E3E843D89FD5B6DED0C16DF /* ShareCardSheet.swift */,
+				5FE9DD01271CA16945E7B5D2 /* ShareCardView.swift */,
 				55EE8B537E859395911E7931 /* ShelfScreen.swift */,
 				904289D6649BDB3196FB41FD /* StoneDetailView.swift */,
 				F46E0CB4CB5FEE42C2895994 /* TodayScreen.swift */,
@@ -364,6 +370,8 @@
 				FAC392C2671EF4C754A67FE4 /* DoodleInk.swift in Sources-app */,
 				DC905A27E74D0139ED119428 /* DoodlePad.swift in Sources-app */,
 				2ED7782F5725B25CF3854B86 /* RootView.swift in Sources-app */,
+				52D7C8A72CE2EDE9C37EF06A /* ShareCardSheet.swift in Sources-app */,
+				A1B8384859613DAF8BF6AC65 /* ShareCardView.swift in Sources-app */,
 				BC5923805BEFB23FBB7A1C70 /* ShelfScreen.swift in Sources-app */,
 				10BF1874BDE987C7630DEFF7 /* StoneDetailView.swift in Sources-app */,
 				9083706EADC729C921A1A66D /* TodayScreen.swift in Sources-app */,

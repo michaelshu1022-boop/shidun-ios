@@ -48,6 +48,7 @@ struct StoneDetailView: View {
     // 涂鸦：画布上的内容以数据形式带着，用来判断「涂过没有」和只读预览。
     @State private var isDoodling = false
     @State private var doodleDrawing = PKDrawing()
+    @State private var showShareSheet = false
 
     private var palette: SurfacePalette { SurfacePalette(colorScheme: colorScheme) }
     private var wisdom: Wisdom? { WisdomLibrary.wisdom(id: route.wisdomID) }
@@ -93,6 +94,11 @@ struct StoneDetailView: View {
             }
         }
         .task(id: route) { load() }
+        .sheet(isPresented: $showShareSheet) {
+            ShareCardSheet(content: shareContent) {
+                showShareSheet = false
+            }
+        }
         .onDisappear {
             hintTask?.cancel()
             hintTask = nil
@@ -129,6 +135,7 @@ struct StoneDetailView: View {
                 ThemeChip(title: theme.title, palette: palette)
             }
             Spacer()
+            shareButton
             Button {
                 toggleFavorite()
             } label: {
@@ -146,6 +153,41 @@ struct StoneDetailView: View {
             .accessibilityLabel(isFavorite ? "已收进石匣，轻点取消" : "收进石匣")
         }
     }
+
+    private var shareButton: some View {
+        Button {
+            showShareSheet = true
+        } label: {
+            Label("分享卡片", systemImage: "square.and.arrow.up")
+                .font(TypeStyle.label)
+                .foregroundStyle(palette.seal)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("把这块石头做成分享卡片")
+    }
+
+    /// 这张分享卡片要印的内容：语录、分类、日期，加上已画的涂鸦和写好的随感。
+    private var shareContent: ShareCardContent {
+        ShareCardContent(
+            wisdomText: wisdom?.text ?? "",
+            themeTitle: wisdom?.theme.title ?? "",
+            dateLine: Self.shareDateFormatter.string(from: route.displayDate ?? Date()),
+            noteText: trimmedNote,
+            drawing: doodleDrawing
+        )
+    }
+
+    /// 卡片上的日期：二〇二六年十二月二十六日。
+    private static let shareDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_Hans_CN")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy年M月d日"
+        return formatter
+    }()
 
     private var noteBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
