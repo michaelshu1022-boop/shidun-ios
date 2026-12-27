@@ -25,8 +25,8 @@ public struct GrugStatusBar: View {
 
     public var body: some View {
         HStack(alignment: .center, spacing: 0) {
-            // 左翼：手写实时时间（每 30 秒刷新，避让灵动岛左耳）
-            TimelineView(.periodic(from: .now, by: 30)) { context in
+            // 左翼：手写实时时间（按整分对齐系统时钟，避让灵动岛左耳）
+            TimelineView(.everyMinute) { context in
                 Text(Self.formattedClock(from: context.date))
                     .font(GrugFont.statusBar)
                     .foregroundStyle(palette.ink)
@@ -59,6 +59,9 @@ public struct GrugStatusBar: View {
         .onAppear {
             UIDevice.current.isBatteryMonitoringEnabled = true
             refreshBattery()
+        }
+        .onDisappear {
+            UIDevice.current.isBatteryMonitoringEnabled = false
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)) { _ in
             refreshBattery()

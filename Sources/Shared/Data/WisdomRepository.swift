@@ -42,19 +42,15 @@ public struct WisdomRepository {
         if let existing = record(forDay: dayNumber) {
             existing.readCount += 1
             existing.lastSeenAt = now
-            if isOnShelf(wisdomID: existing.wisdomID) && !existing.isFavorite {
-                existing.isFavorite = true
-            }
             save()
             return existing
         }
 
-        let alreadySaved = isOnShelf(wisdomID: wisdom.id)
         let new = WisdomRecord(
             wisdomID: wisdom.id,
             dayNumber: dayNumber,
             day: daily.calendar.startOfDay(for: now),
-            isFavorite: alreadySaved,
+            isFavorite: false,
             firstSeenAt: now,
             lastSeenAt: now
         )
@@ -85,20 +81,16 @@ public struct WisdomRepository {
         if let existing = record(forDay: dayNumber) {
             existing.readCount += 1
             existing.lastSeenAt = now
-            if isOnShelf(wisdomID: existing.wisdomID) && !existing.isFavorite {
-                existing.isFavorite = true
-            }
             save()
             return existing
         }
 
         let wisdom = daily.wisdom(on: day)
-        let alreadySaved = isOnShelf(wisdomID: wisdom.id)
         let fresh = WisdomRecord(
             wisdomID: wisdom.id,
             dayNumber: dayNumber,
             day: day,
-            isFavorite: alreadySaved,
+            isFavorite: false,
             firstSeenAt: now,
             lastSeenAt: now
         )

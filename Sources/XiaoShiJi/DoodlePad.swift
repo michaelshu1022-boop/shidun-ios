@@ -31,6 +31,7 @@ struct DoodlePad: View {
     let ensureRecord: @MainActor () -> WisdomRecord?
     let onSave: @MainActor (WisdomRecord, PKDrawing) -> Void
     let onUndoStateChange: (@MainActor (Bool) -> Void)?
+    let onClear: (@MainActor () -> Void)?
     let onCollapse: (@MainActor () -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
@@ -57,6 +58,7 @@ struct DoodlePad: View {
         ensureRecord: @escaping @MainActor () -> WisdomRecord?,
         onSave: @escaping @MainActor (WisdomRecord, PKDrawing) -> Void,
         onUndoStateChange: (@MainActor (Bool) -> Void)? = nil,
+        onClear: (@MainActor () -> Void)? = nil,
         onCollapse: (@MainActor () -> Void)? = nil
     ) {
         self.initialDrawing = initialDrawing
@@ -69,6 +71,7 @@ struct DoodlePad: View {
         self.ensureRecord = ensureRecord
         self.onSave = onSave
         self.onUndoStateChange = onUndoStateChange
+        self.onClear = onClear
         self.onCollapse = onCollapse
         self._drawing = State(initialValue: initialDrawing)
         self._showsToolbar = State(initialValue: showsToolsByDefault)
@@ -331,22 +334,22 @@ struct DoodlePad: View {
                     .padding(.horizontal, 2)
                 }
 
-                Capsule()
-                    .fill(palette.ink.opacity(0.14))
-                    .frame(width: 1.2, height: 18)
-                    .padding(.horizontal, 2)
+                if style != .inlineGrug {
+                    Capsule()
+                        .fill(palette.ink.opacity(0.14))
+                        .frame(width: 1.2, height: 18)
+                        .padding(.horizontal, 2)
 
-                HStack(spacing: 0) {
-                    if style != .inlineGrug {
+                    HStack(spacing: 0) {
                         iconButton("撤销", icon: .undo, enabled: undoAvailable) {
                             performUndo()
                         }
                         iconButton("重做", icon: .redo, enabled: redoAvailable) {
                             performRedo()
                         }
-                    }
-                    iconButton("清空", icon: .trash, enabled: !drawing.strokes.isEmpty) {
-                        clearCanvas()
+                        iconButton("清空", icon: .trash, enabled: !drawing.strokes.isEmpty) {
+                            clearCanvas()
+                        }
                     }
                 }
             }
@@ -421,6 +424,7 @@ struct DoodlePad: View {
 
     private func inkDot(_ item: DoodleInk) -> some View {
         let selected = ink == item && tool != .eraser
+        let seed = CGFloat(DoodleInk.allCases.firstIndex(of: item) ?? 0) * 1.7 + 0.8
         return Button {
             ink = item
             if tool == .eraser { tool = .pen }
@@ -429,16 +433,16 @@ struct DoodlePad: View {
             }
         } label: {
             ZStack {
-                Circle()
+                SketchCircle(wobble: 0.9, seed: seed)
                     .fill(item.color(for: palette))
                     .frame(width: 22, height: 22)
                     .overlay {
-                        Circle()
-                            .strokeBorder(
+                        SketchCircle(wobble: 0.9, seed: seed)
+                            .stroke(
                                 item.needsStrokeOnLight && !palette.isDark
                                     ? palette.ink.opacity(0.35)
-                                    : palette.ink.opacity(0.16),
-                                lineWidth: 1
+                                    : palette.ink.opacity(0.18),
+                                style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
                             )
                     }
                 if selected {
@@ -446,7 +450,7 @@ struct DoodlePad: View {
                         color: palette.seal,
                         lineWidth: 1.9,
                         wobble: 1.2,
-                        seed: 2.7
+                        seed: seed + 2.1
                     )
                     .frame(width: 30, height: 30)
                 }
@@ -530,6 +534,7 @@ struct DoodlePad: View {
         let previous = canvas.drawing
         let empty = PKDrawing()
         applyUndoableDrawing(empty, previous: previous, on: canvas)
+        onClear?()
     }
 
     private func applyUndoableDrawing(_ target: PKDrawing, previous: PKDrawing, on canvas: PKCanvasView) {

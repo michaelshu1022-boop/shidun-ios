@@ -42,6 +42,7 @@ struct WisdomEntry: TimelineEntry, Sendable {
     let compactDateLabel: String
     let surface: PaperSurface
     let doodlePath: String?
+    let doodleHasCustomColors: Bool
     let photoSlots: [WidgetPhotoSlot]
     let totalPhotoCount: Int
     let showsDoodle: Bool
@@ -56,6 +57,7 @@ struct WisdomEntry: TimelineEntry, Sendable {
         compactDateLabel: String,
         surface: PaperSurface,
         doodlePath: String?,
+        doodleHasCustomColors: Bool = false,
         photoSlots: [WidgetPhotoSlot],
         totalPhotoCount: Int,
         showsDoodle: Bool
@@ -69,6 +71,7 @@ struct WisdomEntry: TimelineEntry, Sendable {
         self.compactDateLabel = compactDateLabel
         self.surface = surface
         self.doodlePath = doodlePath
+        self.doodleHasCustomColors = doodleHasCustomColors
         self.photoSlots = photoSlots
         self.totalPhotoCount = totalPhotoCount
         self.showsDoodle = showsDoodle
@@ -129,6 +132,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
             compactDateLabel: DateLabels.compactDay(now),
             surface: .lavender,
             doodlePath: nil,
+            doodleHasCustomColors: false,
             photoSlots: [],
             totalPhotoCount: 0,
             showsDoodle: true
@@ -160,6 +164,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
                 compactDateLabel: DateLabels.compactDay(item.date),
                 surface: resolvedSurface,
                 doodlePath: configuration.showsDoodle ? existingDoodlePath(forDayNumber: dayNum) : nil,
+                doodleHasCustomColors: configuration.showsDoodle ? AppGroup.widgetDoodleHasCustomColors(dayNumber: dayNum) : false,
                 photoSlots: photos.slots,
                 totalPhotoCount: photos.totalCount,
                 showsDoodle: configuration.showsDoodle
@@ -189,6 +194,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
             compactDateLabel: DateLabels.compactDay(date),
             surface: resolvedSurface,
             doodlePath: configuration.showsDoodle ? existingDoodlePath(forDayNumber: dayNum) : nil,
+            doodleHasCustomColors: configuration.showsDoodle ? AppGroup.widgetDoodleHasCustomColors(dayNumber: dayNum) : false,
             photoSlots: photos.slots,
             totalPhotoCount: photos.totalCount,
             showsDoodle: configuration.showsDoodle
@@ -742,12 +748,7 @@ struct XiaoShiJiWidgetEntryView: View {
                 }
 
                 if let doodle {
-                    doodle
-                        .renderingMode(.template)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .foregroundStyle(palette.ink.opacity(0.88))
+                    widgetDoodleImageView(doodle, opacity: 0.88)
                         .frame(width: 34, height: 34)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         .accessibilityHidden(true)
@@ -766,12 +767,7 @@ struct XiaoShiJiWidgetEntryView: View {
                 )
 
                 if let doodle {
-                    doodle
-                        .renderingMode(.template)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .foregroundStyle(palette.ink)
+                    widgetDoodleImageView(doodle)
                         .frame(maxWidth: .infinity, maxHeight: 54)
                         .accessibilityHidden(true)
                 } else {
@@ -779,12 +775,7 @@ struct XiaoShiJiWidgetEntryView: View {
                 }
             }
         } else if let doodle {
-            doodle
-                .renderingMode(.template)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .foregroundStyle(palette.ink)
+            widgetDoodleImageView(doodle)
                 .frame(maxWidth: .infinity, maxHeight: 58)
                 .accessibilityHidden(true)
         }
@@ -943,13 +934,8 @@ struct XiaoShiJiWidgetEntryView: View {
             )
             .padding(.top, 3)
         } else if let doodle {
-            // 仅有涂鸦：保持单色涂鸦
-            doodle
-                .renderingMode(.template)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .foregroundStyle(palette.ink)
+            // 仅有涂鸦：保留彩墨原色或随纸面主墨色
+            widgetDoodleImageView(doodle)
                 .padding(2)
                 .accessibilityHidden(true)
         } else {
@@ -963,12 +949,7 @@ struct XiaoShiJiWidgetEntryView: View {
     }
 
     private func mediumDoodleStamp(doodle: Image, size: CGFloat) -> some View {
-        doodle
-            .renderingMode(.template)
-            .resizable()
-            .interpolation(.high)
-            .scaledToFit()
-            .foregroundStyle(palette.ink)
+        widgetDoodleImageView(doodle)
             .padding(4)
             .frame(width: size, height: size)
             .background(
@@ -1006,7 +987,7 @@ struct XiaoShiJiWidgetEntryView: View {
                 let stageHeight = max(124, innerHeight * 0.50)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    // 上半屏约 50% 大留白舞台：支持多张拍立得照片拼贴、单色涂鸦、二者叠合或手绘叠石
+                    // 上半屏约 50% 大留白舞台：支持多张拍立得照片拼贴、单色/彩墨涂鸦、二者叠合或手绘叠石
                     largeArtStage(
                         photos: photoItems,
                         doodle: doodleImage,
@@ -1112,12 +1093,7 @@ struct XiaoShiJiWidgetEntryView: View {
                 }
 
                 if let doodle {
-                    doodle
-                        .renderingMode(.template)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .foregroundStyle(palette.ink.opacity(0.90))
+                    widgetDoodleImageView(doodle, opacity: 0.90)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .accessibilityHidden(true)
@@ -1132,7 +1108,7 @@ struct XiaoShiJiWidgetEntryView: View {
             }
             .padding(.top, 4)
         } else if let photo = photos.first?.image, let doodle {
-            // 既有单张照片又有涂鸦：微倾手绘拍立得照片 + 右侧错落单色涂鸦拼贴
+            // 既有单张照片又有涂鸦：微倾手绘拍立得照片 + 右侧错落涂鸦拼贴
             let cardW = min(max(96, stageWidth * 0.45), max(96, stageHeight * 0.86))
             let cardH = min(max(100, stageHeight * 0.86), cardW * 1.06)
 
@@ -1148,12 +1124,7 @@ struct XiaoShiJiWidgetEntryView: View {
                 )
                 .offset(y: -2)
 
-                doodle
-                    .renderingMode(.template)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .foregroundStyle(palette.ink)
+                widgetDoodleImageView(doodle)
                     .padding(4)
                     .frame(maxWidth: .infinity, maxHeight: stageHeight * 0.84)
                     .rotationEffect(.degrees(2.2))
@@ -1192,19 +1163,33 @@ struct XiaoShiJiWidgetEntryView: View {
                 .accessibilityHidden(true)
             }
         } else if let doodle {
-            // 仅有涂鸦：大留白单色手绘涂鸦
-            doodle
-                .renderingMode(.template)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .foregroundStyle(palette.ink)
+            // 仅有涂鸦：大留白手绘涂鸦（纯随纸墨随纸色自动着色，彩墨完整保留原色）
+            widgetDoodleImageView(doodle)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .accessibilityHidden(true)
         } else {
             // 均无：新版手绘叠石 + 当日随机手绘小图标
             WidgetLargeEmptyStage(ink: palette.ink, dayNumber: entry.dayNumber)
+        }
+    }
+
+    @ViewBuilder
+    private func widgetDoodleImageView(_ doodle: Image, opacity: Double = 1.0) -> some View {
+        if entry.doodleHasCustomColors {
+            doodle
+                .renderingMode(.original)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .opacity(opacity)
+        } else {
+            doodle
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .foregroundStyle(palette.ink.opacity(opacity))
         }
     }
 

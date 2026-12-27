@@ -162,22 +162,7 @@ struct DoodleCanvas: UIViewRepresentable {
         in drawing: PKDrawing,
         targetColor: UIColor
     ) -> (drawing: PKDrawing, didChange: Bool) {
-        guard !drawing.strokes.isEmpty else { return (drawing, false) }
-        var changed = false
-        let updatedStrokes: [PKStroke] = drawing.strokes.map { stroke in
-            guard DoodleInk.isAdaptivePaperInkColor(stroke.ink.color) else {
-                return stroke
-            }
-            changed = true
-            let updatedInk = PKInk(stroke.ink.inkType, color: targetColor)
-            return PKStroke(
-                ink: updatedInk,
-                path: stroke.path,
-                transform: stroke.transform,
-                mask: stroke.mask
-            )
-        }
-        return changed ? (PKDrawing(strokes: updatedStrokes), true) : (drawing, false)
+        DoodleInk.recoloringAdaptiveStrokes(in: drawing, to: targetColor)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -217,12 +202,14 @@ struct DoodleCanvas: UIViewRepresentable {
 /// - `preserveCanvasCoordinates == false`（默认）：按实际笔画边界裁剪并等比居中缩放，适配详情页/卡片缩略展示；
 /// - `preserveCanvasCoordinates == true`：按当前画布完整尺寸 `CGRect(origin: .zero, size: geo.size)` 1:1 像素覆盖，
 ///   与 `PKCanvasView` 坐标完全锁定，切换涂鸦/摆图态零缩放、零位移；
+/// - 传入 `palette` 时自动区分「随纸墨」与用户彩墨：纯随纸墨按主题主墨色模板渲染，含彩墨时仅重染随纸墨并保留所有彩墨原色；
 /// 内置轻量级 `@MainActor` 静态渲染缓存，避免父视图微动画或滚动重绘时反复在主线程光栅化。
 @MainActor
 struct DoodlePreview: View {
 
     let drawing: PKDrawing
     var tintColor: Color? = nil
+    var palette: SurfacePalette? = nil
     var padding: CGFloat = 12
     var preserveCanvasCoordinates: Bool = false
 
@@ -232,13 +219,26 @@ struct DoodlePreview: View {
     init(
         drawing: PKDrawing,
         tintColor: Color? = nil,
+        palette: SurfacePalette? = nil,
         padding: CGFloat = 12,
         preserveCanvasCoordinates: Bool = false
     ) {
         self.drawing = drawing
         self.tintColor = tintColor
+        self.palette = palette
         self.padding = padding
         self.preserveCanvasCoordinates = preserveCanvasCoordinates
+    }
+
+    /// 当显式指定 `tintColor`，或传入 `palette` 且画作全部为「随纸墨」时走模板着色；含彩墨时原色呈现。
+    private var resolvedTemplateTint: Color? {
+        if let tintColor {
+            return tintColor
+        }
+        if let palette, !DoodleInk.hasCustomColorStrokes(in: drawing) {
+            return palette.ink
+        }
+        return nil
     }
 
     var body: some View {
@@ -258,29 +258,31 @@ struct DoodlePreview: View {
 
     @ViewBuilder
     private func renderedImageView(_ image: UIImage, scaledToFit: Bool) -> some View {
-        if let tintColor {
+        if let templateTint = resolvedTemplateTint {
             if scaledToFit {
                 Image(uiImage: image)
                     .renderingMode(.template)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
-                    .foregroundStyle(tintColor)
+                    .foregroundStyle(templateTint)
             } else {
                 Image(uiImage: image)
                     .renderingMode(.template)
                     .resizable()
                     .interpolation(.high)
-                    .foregroundStyle(tintColor)
+                    .foregroundStyle(templateTint)
             }
         } else {
             if scaledToFit {
                 Image(uiImage: image)
+                    .renderingMode(.original)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
             } else {
                 Image(uiImage: image)
+                    .renderingMode(.original)
                     .resizable()
                     .interpolation(.high)
             }
@@ -289,16 +291,20 @@ struct DoodlePreview: View {
 
     private func renderedImage(for size: CGSize) -> UIImage? {
         guard size.width.isFinite, size.height.isFinite, !drawing.strokes.isEmpty else { return nil }
-        let traitScheme: ColorScheme? = tintColor == nil ? colorScheme : nil
+        let useTemplate = resolvedTemplateTint != nil
+        let adaptiveInkHex: UInt32? = useTemplate ? nil : palette?.inkHex
+        let traitScheme: ColorScheme? = useTemplate ? nil : (palette != nil ? .light : colorScheme)
 
         if preserveCanvasCoordinates {
             guard size.width > 1, size.height > 1 else { return nil }
-            let renderScale = displayScale > 0 ? displayScale : UIScreen.main.scale
+            let renderScale = displayScale > 0 ? displayScale : 2.0
             return DoodlePreviewRenderCache.canvasLockedImage(
                 for: drawing,
                 canvasSize: size,
                 scale: renderScale,
-                traitScheme: traitScheme
+                traitScheme: traitScheme,
+                adaptiveInkHex: adaptiveInkHex,
+                adaptivePalette: useTemplate ? nil : palette
             )
         }
 
@@ -308,13 +314,15 @@ struct DoodlePreview: View {
         return DoodlePreviewRenderCache.fittedImage(
             for: drawing,
             bounds: bounds,
-            traitScheme: traitScheme
+            traitScheme: traitScheme,
+            adaptiveInkHex: adaptiveInkHex,
+            adaptivePalette: useTemplate ? nil : palette
         )
     }
 }
 
 /// 轻量级 `@MainActor` 静态涂鸦光栅化缓存（LRU + 内存上限）：
-/// 以画布尺寸、比例、笔画指纹与 `PKDrawing` 值相等性共同校验，既避免主线程重复渲染，又确保笔迹更新立即可见。
+/// 以画布尺寸、比例、笔画指纹与 `PKDrawing` 值相等性共同校验，既避免主线程重复渲染，又确保笔迹与彩墨更新立即可见。
 @MainActor
 private enum DoodlePreviewRenderCache {
 
@@ -351,6 +359,7 @@ private enum DoodlePreviewRenderCache {
         let heightTenths: Int
         let scaleTenths: Int
         let traitScheme: ColorScheme?
+        let adaptiveInkHex: UInt32?
         let strokeCount: Int
         let boundsKey: BoundsKey
     }
@@ -370,15 +379,18 @@ private enum DoodlePreviewRenderCache {
         for drawing: PKDrawing,
         canvasSize: CGSize,
         scale: CGFloat,
-        traitScheme: ColorScheme?
+        traitScheme: ColorScheme?,
+        adaptiveInkHex: UInt32?,
+        adaptivePalette: SurfacePalette?
     ) -> UIImage {
-        let safeScale = scale.isFinite && scale > 0 ? scale : UIScreen.main.scale
+        let safeScale = scale.isFinite && scale > 0 ? scale : 2.0
         let spec = RenderSpec(
             preserveCanvasCoordinates: true,
             widthTenths: Int((canvasSize.width * 10).rounded()),
             heightTenths: Int((canvasSize.height * 10).rounded()),
             scaleTenths: Int((safeScale * 10).rounded()),
             traitScheme: traitScheme,
+            adaptiveInkHex: adaptiveInkHex,
             strokeCount: drawing.strokes.count,
             boundsKey: BoundsKey(drawing.bounds)
         )
@@ -386,7 +398,7 @@ private enum DoodlePreviewRenderCache {
             return cached
         }
         let canvasRect = CGRect(origin: .zero, size: canvasSize)
-        let image = drawing.image(from: canvasRect, scale: safeScale)
+        let image = renderDrawing(drawing, in: canvasRect, scale: safeScale, adaptivePalette: adaptivePalette)
         store(spec: spec, drawing: drawing, image: image)
         return image
     }
@@ -394,7 +406,9 @@ private enum DoodlePreviewRenderCache {
     static func fittedImage(
         for drawing: PKDrawing,
         bounds: CGRect,
-        traitScheme: ColorScheme?
+        traitScheme: ColorScheme?,
+        adaptiveInkHex: UInt32?,
+        adaptivePalette: SurfacePalette?
     ) -> UIImage {
         let spec = RenderSpec(
             preserveCanvasCoordinates: false,
@@ -402,6 +416,7 @@ private enum DoodlePreviewRenderCache {
             heightTenths: 0,
             scaleTenths: 20,
             traitScheme: traitScheme,
+            adaptiveInkHex: adaptiveInkHex,
             strokeCount: drawing.strokes.count,
             boundsKey: BoundsKey(bounds)
         )
@@ -409,9 +424,33 @@ private enum DoodlePreviewRenderCache {
             return cached
         }
         let insetBounds = bounds.insetBy(dx: -12, dy: -12)
-        let image = drawing.image(from: insetBounds, scale: 2.0)
+        let image = renderDrawing(drawing, in: insetBounds, scale: 2.0, adaptivePalette: adaptivePalette)
         store(spec: spec, drawing: drawing, image: image)
         return image
+    }
+
+    private static func renderDrawing(
+        _ drawing: PKDrawing,
+        in rect: CGRect,
+        scale: CGFloat,
+        adaptivePalette: SurfacePalette?
+    ) -> UIImage {
+        let prepared: PKDrawing
+        if let adaptivePalette {
+            prepared = DoodleInk.recoloringAdaptiveStrokes(
+                in: drawing,
+                to: DoodleInk.warmInk.uiColor(for: adaptivePalette)
+            ).drawing
+        } else {
+            prepared = drawing
+        }
+
+        // 锁定浅色 Trait 渲染，防止 PencilKit 在深色纸面下自动反转用户手选墨色
+        var output: UIImage?
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            output = prepared.image(from: rect, scale: scale)
+        }
+        return output ?? prepared.image(from: rect, scale: scale)
     }
 
     private static func lookup(spec: RenderSpec, drawing: PKDrawing) -> UIImage? {
@@ -471,6 +510,7 @@ enum WidgetDoodleCache {
         if drawing.strokes.isEmpty {
             WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetDoodleClear", reloadImmediate: true) {
                 try? FileManager.default.removeItem(at: fileURL)
+                AppGroup.setWidgetDoodleHasCustomColors(false, dayNumber: dayNumber)
                 AppGroup.saveWidgetDoodleFallback(nil, dayNumber: dayNumber)
             }
             return
@@ -483,8 +523,9 @@ enum WidgetDoodleCache {
         let longestSide = max(insetBounds.width, insetBounds.height)
         // 限制最长边 ≤ 420px，保持 Retina 清晰同时杜绝大画布涂鸦触发 WidgetKit 图片像素面积/内存上限
         let renderScale = min(2.0, max(0.75, maxLongSide / max(1.0, longestSide)))
+        let hasCustomColors = DoodleInk.hasCustomColorStrokes(in: drawing)
 
-        // 锁定浅色 Trait 渲染，避免暗黑模式下 PencilKit 自动反色导致小组件模板图失真
+        // 锁定浅色 Trait 渲染，避免暗黑模式下 PencilKit 自动反色导致小组件彩墨/模板图失真
         var rendered: UIImage?
         UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
             rendered = drawing.image(from: insetBounds, scale: renderScale)
@@ -498,7 +539,8 @@ enum WidgetDoodleCache {
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             try? png.write(to: fileURL, options: [.atomic, .noFileProtection])
             Self.pruneOldFiles(in: dir, keeping: fileURL.lastPathComponent)
-            AppGroup.saveWidgetDoodleFallback(png, dayNumber: dayNumber)
+            AppGroup.setWidgetDoodleHasCustomColors(hasCustomColors, dayNumber: dayNumber)
+            AppGroup.saveWidgetDoodleFallback(png, dayNumber: dayNumber, hasCustomColors: hasCustomColors)
         }
     }
 

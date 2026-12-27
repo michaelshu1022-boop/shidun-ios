@@ -231,7 +231,7 @@ public final class PreferencesStore {
 
         self.hapticsEnabled = defaults.object(forKey: Key.haptics) as? Bool ?? true
         self.hasFinishedFirstRun = defaults.object(forKey: Key.hasFinishedFirstRun) as? Bool ?? false
-        self.usesHandDrawnStatusBar = defaults.object(forKey: Key.usesHandDrawnStatusBar) as? Bool ?? true
+        self.usesHandDrawnStatusBar = defaults.object(forKey: Key.usesHandDrawnStatusBar) as? Bool ?? false
     }
 
     // MARK: - 便利

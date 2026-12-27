@@ -75,7 +75,8 @@ struct TodayScreen: View {
     @State private var showReminderSheet = false
     @State private var reminderScheduler = ReminderScheduler()
 
-    // 底部近 30 天横向手绘日历条数据与轻弹反馈状态
+    // 底部横向手绘日历条数据（默认近 30 天，左端「更早」可按 30 天增量展开全部历史）与轻弹反馈状态
+    @State private var historyWindowDays: Int = 30
     @State private var recentStrip: [CalendarStripDay] = []
     @State private var stripPulseDay: Int?
     @State private var stripPulseTask: Task<Void, Never>?
@@ -341,7 +342,8 @@ struct TodayScreen: View {
                         .buddyIdle,
                         loopMode: .loop,
                         speed: 0.62,
-                        tintColor: palette.ink
+                        tintColor: palette.ink,
+                        isPaused: isDoodling || isDraggingPhoto
                     )
                     .frame(width: 28, height: 28)
                     .allowsHitTesting(false)
@@ -379,7 +381,7 @@ struct TodayScreen: View {
                     } label: {
                         GrugIcon(.undo, size: 19, lineWidth: 1.85)
                             .foregroundStyle(canUndoDoodle ? palette.ink : palette.soft.opacity(0.32))
-                            .frame(width: 42, height: 44)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.grugPress)
@@ -391,7 +393,7 @@ struct TodayScreen: View {
                     } label: {
                         GrugIcon(.check, size: 19, lineWidth: 2.0)
                             .foregroundStyle(palette.seal)
-                            .frame(width: 42, height: 44)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.grugPress)
@@ -412,13 +414,13 @@ struct TodayScreen: View {
                     } label: {
                         GrugIcon(.photo, size: 19, lineWidth: 1.65)
                             .foregroundStyle(palette.ink.opacity(0.86))
-                            .frame(width: 42, height: 44)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("拍照片或从相册选图贴进这一天")
                 }
 
-                // 最右侧固定：复刻 Grug 截图右上角手绘涂黑圆点，轻点展开 10 套纸色与每日提醒
+                // 最右侧固定：复刻 Grug 截图右上角手绘涂黑圆点，轻点展开 10 套纸色与轻量偏好
                 Button {
                     if reduceMotion {
                         showPalettePicker.toggle()
@@ -440,11 +442,11 @@ struct TodayScreen: View {
                             .frame(width: 22, height: 22)
                             .rotationEffect(.degrees(showPalettePicker && !reduceMotion ? 18 : 0))
                     }
-                    .frame(width: 42, height: 44)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
-                .accessibilityLabel(showPalettePicker ? "收起纸面颜色面板" : "切换纸面颜色与每日提醒")
+                .accessibilityLabel(showPalettePicker ? "收起纸面颜色与偏好面板" : "切换纸面颜色与偏好")
                 .accessibilityAddTraits(showPalettePicker ? .isSelected : [])
             }
         }
@@ -507,35 +509,83 @@ struct TodayScreen: View {
                 .padding(.top, 6)
             }
 
-            HStack {
-                Button {
-                    showPalettePicker = false
-                    showReminderSheet = true
-                } label: {
-                    HStack(spacing: 4) {
-                        GrugIcon(.bell, size: 13, lineWidth: 1.55)
-                        Text(preferences.reminderEnabled ? "每日提醒 · 已开" : "每日提醒")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button {
+                        showPalettePicker = false
+                        showReminderSheet = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            GrugIcon(.bell, size: 13, lineWidth: 1.55)
+                            Text(preferences.reminderEnabled ? "每日提醒 · 已开" : "每日提醒")
+                                .font(GrugFont.micro)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .foregroundStyle(palette.ink.opacity(0.86))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            SketchFrame(wobble: 1.1, seed: 1.9)
+                                .stroke(
+                                    preferences.reminderEnabled ? palette.seal.opacity(0.55) : palette.ink.opacity(0.22),
+                                    style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
+                                )
+                        )
+                    }
+                    .buttonStyle(.grugPress)
+
+                    Button {
+                        preferences.hapticsEnabled.toggle()
+                        if preferences.hapticsEnabled {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
+                    } label: {
+                        Text(preferences.hapticsEnabled ? "触感 · 开" : "触感 · 关")
                             .font(GrugFont.micro)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(palette.ink.opacity(0.84))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        SketchFrame(wobble: 1.1, seed: 1.9)
-                            .stroke(
-                                preferences.reminderEnabled ? palette.seal.opacity(0.55) : palette.ink.opacity(0.22),
-                                style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
+                            .foregroundStyle(preferences.hapticsEnabled ? palette.ink.opacity(0.86) : palette.soft)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                SketchFrame(wobble: 1.1, seed: 3.4)
+                                    .stroke(
+                                        preferences.hapticsEnabled ? palette.ink.opacity(0.32) : palette.ink.opacity(0.18),
+                                        style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
+                                    )
                             )
-                    )
-                }
-                .buttonStyle(.grugPress)
+                    }
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel(preferences.hapticsEnabled ? "轻触反馈已开启，轻点关闭" : "轻触反馈已关闭，轻点开启")
 
-                Spacer(minLength: 0)
+                    Button {
+                        preferences.usesHandDrawnStatusBar.toggle()
+                        if preferences.hapticsEnabled {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
+                    } label: {
+                        Text(preferences.usesHandDrawnStatusBar ? "手绘状态栏 · 开" : "手绘状态栏 · 关")
+                            .font(GrugFont.micro)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundStyle(preferences.usesHandDrawnStatusBar ? palette.ink.opacity(0.86) : palette.soft)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                SketchFrame(wobble: 1.1, seed: 5.2)
+                                    .stroke(
+                                        preferences.usesHandDrawnStatusBar ? palette.seal.opacity(0.50) : palette.ink.opacity(0.18),
+                                        style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
+                                    )
+                            )
+                    }
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel(preferences.usesHandDrawnStatusBar ? "手绘状态栏已开启，轻点切回系统状态栏" : "当前为系统状态栏，轻点开启手绘状态栏")
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 6)
         }
         .background(
             SketchCardBackground(
@@ -647,6 +697,9 @@ struct TodayScreen: View {
                     },
                     onUndoStateChange: { canUndo in
                         canUndoDoodle = canUndo
+                    },
+                    onClear: {
+                        showToast("画布已清空，点右上角撤销可找回", icon: .undo)
                     }
                 )
                 .transition(.opacity)
@@ -800,7 +853,7 @@ struct TodayScreen: View {
             if hasDoodle {
                 DoodlePreview(
                     drawing: activeDrawing,
-                    tintColor: palette.ink,
+                    palette: palette,
                     padding: 0,
                     preserveCanvasCoordinates: true
                 )
@@ -1075,8 +1128,14 @@ struct TodayScreen: View {
     private var bottomCalendarBar: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .bottom, spacing: 12) {
-                    // 近 30 天日期序列
+                LazyHStack(alignment: .bottom, spacing: 12) {
+                    // 最左侧「更早」手绘翻页槽：按 30 天增量展开更早历史，不限 30 天
+                    if historyWindowDays < 3650 {
+                        earlierHistorySlot(proxy: proxy)
+                            .id("earlier-slot")
+                    }
+
+                    // 历史至今日日期序列
                     ForEach(recentStrip) { item in
                         calendarBarItem(item)
                             .id(item.dayNumber)
@@ -1107,14 +1166,10 @@ struct TodayScreen: View {
                     }
                 }
             }
-            .onChange(of: recentStrip.count) { _, _ in
-                if reduceMotion {
-                    proxy.scrollTo(activeDayNumber, anchor: .center)
-                } else {
-                    withAnimation(stripSwitchSpring) {
-                        proxy.scrollTo(activeDayNumber, anchor: .center)
-                    }
-                }
+            .onChange(of: recentStrip.count) { oldCount, newCount in
+                // 仅在首次填充日历条时居中滚动至当日，避免点击「更早」展开时被拉回今天
+                guard oldCount == 0, newCount > 0 else { return }
+                proxy.scrollTo(activeDayNumber, anchor: .center)
             }
         }
         .background(
@@ -1134,6 +1189,50 @@ struct TodayScreen: View {
         .accessibilityLabel("底部手绘日历条")
     }
 
+    private func earlierHistorySlot(proxy: ScrollViewProxy) -> some View {
+        Button {
+            let anchorDay = recentStrip.first?.dayNumber
+            historyWindowDays = min(3650, historyWindowDays + 30)
+            reloadHistoryStrip()
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            if let anchorDay {
+                if reduceMotion {
+                    proxy.scrollTo(anchorDay, anchor: .trailing)
+                } else {
+                    withAnimation(stripSwitchSpring) {
+                        proxy.scrollTo(anchorDay, anchor: .trailing)
+                    }
+                }
+            }
+        } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    SketchFrame(wobble: 1.2, seed: 4.9)
+                        .stroke(
+                            palette.ink.opacity(0.28),
+                            style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round, dash: [4, 3])
+                        )
+                        .frame(width: 34, height: 34)
+                    GrugIcon(.history, size: 16, lineWidth: 1.55)
+                        .foregroundStyle(palette.soft.opacity(0.84))
+                }
+                .frame(width: 38, height: 38)
+
+                Text("更早")
+                    .font(GrugFont.micro)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .foregroundStyle(palette.soft.opacity(0.82))
+            }
+            .frame(minWidth: 46, minHeight: 82)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.grugPress)
+        .accessibilityLabel("展开更早 30 天的手帐记录")
+    }
+
     private func calendarBarItem(_ item: CalendarStripDay) -> some View {
         let isSelected = item.dayNumber == activeDayNumber
         let isPulsing = !reduceMotion && stripPulseDay == item.dayNumber
@@ -1146,7 +1245,7 @@ struct TodayScreen: View {
             }
         } label: {
             ZStack {
-                // 未选中态：每日随机不重样手绘小图标 + 内容实心小墨点 + 微倾纯手写 M.d 日期
+                // 未选中态：每日随机不重样手绘小图标 + 内容手绘小墨点 + 微倾纯手写 M.d 日期
                 VStack(spacing: 6) {
                     ZStack(alignment: .topTrailing) {
                         GrugDailyDoodleIcon(dayNumber: item.dayNumber, size: 20, lineWidth: 1.65)
@@ -1156,9 +1255,9 @@ struct TodayScreen: View {
                             .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: item.dayNumber)))
 
                         if item.hasAnyContent {
-                            Circle()
+                            SketchCircle(wobble: 0.45, seed: CGFloat(item.dayNumber % 17) + 1.1)
                                 .fill(item.hasPhotos ? palette.seal : palette.ink)
-                                .frame(width: 5.5, height: 5.5)
+                                .frame(width: 6, height: 6)
                                 .offset(x: 5, y: -2)
                         }
                     }
@@ -1167,7 +1266,7 @@ struct TodayScreen: View {
                     Text(Self.dotDate(item.date))
                         .font(GrugFont.micro)
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(
                             palette.ink.opacity(item.hasAnyContent ? 0.88 : 0.64)
                         )
@@ -1258,7 +1357,7 @@ struct TodayScreen: View {
     // MARK: - 分享卡片内容
 
     private var shareContent: ShareCardContent {
-        let topImage: UIImage? = activePhotoFilenames.first.flatMap { filename in
+        let loadedPhotos: [UIImage] = activePhotoFilenames.prefix(3).compactMap { filename in
             JournalPhotoStore.loadImage(filename: filename, dayNumber: activeDayNumber)
         }
         return ShareCardContent(
@@ -1269,7 +1368,8 @@ struct TodayScreen: View {
             dateLine: DateLabels.fullDay(selectedDate),
             noteText: displayNote,
             drawing: activeDrawing,
-            photoImage: topImage,
+            photoImage: loadedPhotos.first,
+            photoImages: loadedPhotos,
             photoCount: activePhotoFilenames.count
         )
     }
@@ -1589,7 +1689,7 @@ struct TodayScreen: View {
 
         let needsStripReload = recentStrip.isEmpty
             || !recentStrip.contains(where: { $0.dayNumber == targetDayNumber })
-            || (recentStrip.count > 30 && targetDayNumber != recentStrip.first?.dayNumber)
+            || (recentStrip.count > historyWindowDays && targetDayNumber != recentStrip.first?.dayNumber)
         let refreshedStrip = needsStripReload
             ? buildHistoryStrip(
                 activeDay: targetDayNumber,
@@ -1667,7 +1767,8 @@ struct TodayScreen: View {
     ) -> [CalendarStripDay] {
         let calendar = daily.calendar
         let todayStart = calendar.startOfDay(for: Date())
-        let cutoff = calendar.date(byAdding: .day, value: -31, to: todayStart) ?? todayStart
+        let windowDays = max(30, historyWindowDays)
+        let cutoff = calendar.date(byAdding: .day, value: -(windowDays + 1), to: todayStart) ?? todayStart
         let descriptor = FetchDescriptor<WisdomRecord>(
             predicate: #Predicate { $0.day >= cutoff }
         )
@@ -1677,14 +1778,14 @@ struct TodayScreen: View {
             uniquingKeysWith: { _, latest in latest }
         )
 
-        var items: [CalendarStripDay] = (-29...0).compactMap { offset in
+        var items: [CalendarStripDay] = (-(windowDays - 1)...0).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: todayStart) else { return nil }
             let dayNum = daily.dayNumber(of: date)
             let record = byDay[dayNum]
             return makeStripDay(dayNumber: dayNum, date: date, record: record)
         }
 
-        // 若从月历挑了 30 天以前的某天，也把该天插在条头，确保底部中央始终呈现当前日的大波浪分享框
+        // 若当前选中了窗口更早之前的某天，也把该天插在条头，确保底部中央始终呈现当前日的大波浪分享框
         if !items.contains(where: { $0.dayNumber == activeDay }) {
             let olderRecord = activeRecordOverride
                 ?? WisdomRepository(context: modelContext, daily: daily).record(forDay: activeDay)

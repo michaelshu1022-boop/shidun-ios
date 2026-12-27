@@ -242,9 +242,17 @@ public enum AppGroup {
 
     // MARK: - UserDefaults 双通道兜底（防止真机文件保护属性导致 chronod 读盘失败）
 
+    private static let doodleColorModeKey = "xiaoshiji.widgetDoodleColorMode.v1"
+
+    private struct WidgetDoodleColorModePayload: Codable, Sendable {
+        let dayNumber: Int
+        let hasCustomColors: Bool
+    }
+
     private struct WidgetDoodleFallbackPayload: Codable, Sendable {
         let dayNumber: Int
         let pngData: Data
+        let hasCustomColors: Bool?
     }
 
     private struct WidgetPhotosFallbackPayload: Codable, Sendable {
@@ -253,12 +261,43 @@ public enum AppGroup {
         let imagesByIndex: [Int: Data]
     }
 
+    /// 记录当日涂鸦是否包含用户主动挑选的彩墨笔画（用于桌面小组件决定原色渲染还是随纸面模板着色）。
+    public static func setWidgetDoodleHasCustomColors(_ hasCustomColors: Bool, dayNumber: Int) {
+        guard resolved.containerURL != nil else { return }
+        let payload = WidgetDoodleColorModePayload(dayNumber: dayNumber, hasCustomColors: hasCustomColors)
+        if let encoded = try? JSONEncoder().encode(payload) {
+            defaults.set(encoded, forKey: doodleColorModeKey)
+        }
+    }
+
+    /// 读取指定日期的涂鸦是否包含彩墨笔画。
+    public static func widgetDoodleHasCustomColors(dayNumber: Int) -> Bool {
+        for store in readableDefaultsSuites() {
+            if let raw = store.data(forKey: doodleColorModeKey),
+               let payload = try? JSONDecoder().decode(WidgetDoodleColorModePayload.self, from: raw),
+               payload.dayNumber == dayNumber {
+                return payload.hasCustomColors
+            }
+            if let raw = store.data(forKey: doodleFallbackKey),
+               let payload = try? JSONDecoder().decode(WidgetDoodleFallbackPayload.self, from: raw),
+               payload.dayNumber == dayNumber,
+               let flag = payload.hasCustomColors {
+                return flag
+            }
+        }
+        return false
+    }
+
     /// 写入或清空当日涂鸦 PNG 的共享 UserDefaults 兜底副本（仅保留最新一天，体积约 10–35KB）。
-    public static func saveWidgetDoodleFallback(_ pngData: Data?, dayNumber: Int) {
+    public static func saveWidgetDoodleFallback(_ pngData: Data?, dayNumber: Int, hasCustomColors: Bool = false) {
         guard resolved.containerURL != nil else { return }
         let store = defaults
         if let pngData, !pngData.isEmpty {
-            let payload = WidgetDoodleFallbackPayload(dayNumber: dayNumber, pngData: pngData)
+            let payload = WidgetDoodleFallbackPayload(
+                dayNumber: dayNumber,
+                pngData: pngData,
+                hasCustomColors: hasCustomColors
+            )
             if let encoded = try? JSONEncoder().encode(payload) {
                 store.set(encoded, forKey: doodleFallbackKey)
             }

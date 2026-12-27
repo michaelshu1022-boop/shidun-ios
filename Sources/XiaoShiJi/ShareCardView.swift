@@ -188,6 +188,7 @@ public struct ShareCardContent: Equatable {
     public var noteText: String
     public var drawing: PKDrawing
     public var photoImage: UIImage?
+    public var photoImages: [UIImage]
     public var photoCount: Int
 
     public init(
@@ -199,6 +200,7 @@ public struct ShareCardContent: Equatable {
         noteText: String,
         drawing: PKDrawing,
         photoImage: UIImage? = nil,
+        photoImages: [UIImage] = [],
         photoCount: Int = 0
     ) {
         self.wisdomText = wisdomText
@@ -208,8 +210,15 @@ public struct ShareCardContent: Equatable {
         self.dateLine = dateLine
         self.noteText = noteText
         self.drawing = drawing
-        self.photoImage = photoImage
-        self.photoCount = photoCount
+        self.photoImage = photoImage ?? photoImages.first
+        if !photoImages.isEmpty {
+            self.photoImages = photoImages
+        } else if let photoImage {
+            self.photoImages = [photoImage]
+        } else {
+            self.photoImages = []
+        }
+        self.photoCount = max(photoCount, self.photoImages.count)
     }
 }
 
@@ -241,8 +250,19 @@ public struct ShareCardView: View {
         self.showsPhoto = showsPhoto
     }
 
+    private var displayPhotos: [UIImage] {
+        guard showsPhoto else { return [] }
+        if !content.photoImages.isEmpty {
+            return Array(content.photoImages.prefix(3))
+        }
+        if let single = content.photoImage {
+            return [single]
+        }
+        return []
+    }
+
     private var hasPhoto: Bool {
-        showsPhoto && content.photoImage != nil
+        !displayPhotos.isEmpty
     }
 
     private var hasDoodle: Bool {
@@ -293,7 +313,7 @@ public struct ShareCardView: View {
             VStack(alignment: .leading, spacing: 12) {
                 topRow
 
-                // 上半手帐区：微倾拍立得照片 + 胶带 / 单色手绘涂鸦 / 两者错落拼贴
+                // 上半手帐区：微倾多图拍立得照片 + 胶带 / 手绘涂鸦 / 两者错落拼贴
                 upperJournalStage
 
                 statement
@@ -328,13 +348,41 @@ public struct ShareCardView: View {
         }
     }
 
-    // MARK: 上半手帐视觉区（拍立得照片 + 涂鸦同台拼贴）
+    // MARK: 上半手帐视觉区（多图拍立得扇形拼贴 + 涂鸦同台）
 
     @ViewBuilder
     private var upperJournalStage: some View {
-        if let photo = content.photoImage, hasPhoto, hasDoodle {
-            // 照片 + 涂鸦同台拼贴：左侧微倾手绘拍立得与胶带，右侧与空白纸面舒展呈现单色手绘笔迹，
-            // 笔迹与相纸白边轻微交叠，呼应主页开放手帐画布质感
+        if displayPhotos.count >= 2 {
+            // 多张照片（2-3 张）：自然扇形摊开拍立得拼贴，若有涂鸦则轻柔同台叠墨
+            let count = displayPhotos.count
+            let cardW: CGFloat = count == 2 ? (hasNote ? 104 : 118) : (hasNote ? 84 : 96)
+            let cardH: CGFloat = count == 2 ? (hasNote ? 76 : 92) : (hasNote ? 68 : 80)
+
+            ZStack {
+                ForEach(Array(displayPhotos.enumerated()), id: \.offset) { idx, img in
+                    let fan = Self.multiPhotoFan(index: idx, count: count)
+                    polaroidSticker(
+                        image: img,
+                        photoWidth: cardW,
+                        photoHeight: cardH,
+                        tiltDegrees: fan.tilt,
+                        showsPeekBack: false
+                    )
+                    .offset(x: fan.dx, y: fan.dy)
+                }
+
+                if hasDoodle {
+                    DoodleMark(drawing: content.drawing, color: theme.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: hasNote ? 112 : 136)
+                        .opacity(0.92)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: hasNote ? 116 : 142)
+            .padding(.vertical, 2)
+        } else if let photo = displayPhotos.first, hasDoodle {
+            // 单张照片 + 涂鸦同台拼贴：左侧微倾手绘拍立得与胶带，右侧舒展呈现手绘笔迹
             ZStack(alignment: .leading) {
                 polaroidSticker(
                     image: photo,
@@ -356,8 +404,8 @@ public struct ShareCardView: View {
             .frame(maxWidth: .infinity)
             .frame(minHeight: hasNote ? 118 : 140)
             .padding(.vertical, 2)
-        } else if let photo = content.photoImage, hasPhoto {
-            // 仅照片：居中微倾拍立得 + 胶带（多张时隐约露出底层叠影）
+        } else if let photo = displayPhotos.first {
+            // 仅单张照片：居中微倾拍立得 + 胶带
             HStack {
                 Spacer(minLength: 0)
                 polaroidSticker(
@@ -371,13 +419,24 @@ public struct ShareCardView: View {
             }
             .padding(.vertical, 3)
         } else if hasDoodle {
-            // 仅涂鸦：Grug 经典单色手绘留白构图
+            // 仅涂鸦：Grug 经典手绘留白构图
             DoodleMark(drawing: content.drawing, color: theme.ink)
                 .frame(maxWidth: .infinity)
                 .frame(height: hasNote ? 120 : 162)
                 .padding(.vertical, 2)
         } else {
             Spacer(minLength: 18)
+        }
+    }
+
+    private static func multiPhotoFan(index: Int, count: Int) -> (dx: CGFloat, dy: CGFloat, tilt: Double) {
+        if count == 2 {
+            return index == 0 ? (-58, 4, -8.5) : (58, -3, 7.2)
+        }
+        switch index {
+        case 0: return (-82, 6, -10.5)
+        case 1: return (82, 4, 9.5)
+        default: return (0, -5, -1.8)
         }
     }
 
@@ -614,9 +673,9 @@ public struct ShareCardView: View {
     }
 }
 
-// MARK: - 把 PKDrawing 单色印到卡片上
+// MARK: - 把 PKDrawing 印到卡片上（保留彩墨原色，随纸墨自动跟随纸面主墨色）
 
-/// 按实际笔画边界等比缩放并渲染为当前纸面的单色墨迹（`@3x` 清晰导出）。
+/// 按实际笔画边界等比缩放并印到分享卡片上（`@3x` 清晰导出）。
 @MainActor
 public struct DoodleMark: View {
 
@@ -634,17 +693,38 @@ public struct DoodleMark: View {
                 let bounds = drawing.bounds
                 if bounds.width > 0.5, bounds.height > 0.5 {
                     let insetBounds = bounds.insetBy(dx: -12, dy: -12)
-                    let image = drawing.image(from: insetBounds, scale: 3.0)
-                    Image(uiImage: image)
-                        .renderingMode(.template)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFit()
-                        .foregroundStyle(color)
-                        .frame(width: geo.size.width, height: geo.size.height)
+                    let hasColors = DoodleInk.hasCustomColorStrokes(in: drawing)
+                    let rendered = renderImage(in: insetBounds, preserveColors: hasColors)
+                    if hasColors {
+                        Image(uiImage: rendered)
+                            .renderingMode(.original)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFit()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                    } else {
+                        Image(uiImage: rendered)
+                            .renderingMode(.template)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFit()
+                            .foregroundStyle(color)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                    }
                 }
             }
         }
+    }
+
+    private func renderImage(in rect: CGRect, preserveColors: Bool) -> UIImage {
+        let drawing: PKDrawing = preserveColors
+            ? DoodleInk.recoloringAdaptiveStrokes(in: self.drawing, to: UIColor(color)).drawing
+            : self.drawing
+        var output: UIImage?
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            output = drawing.image(from: rect, scale: 3.0)
+        }
+        return output ?? drawing.image(from: rect, scale: 3.0)
     }
 }
 

@@ -183,4 +183,32 @@ public enum DoodleInk: String, CaseIterable, Identifiable, Sendable {
         }
         return false
     }
+
+    /// 判断整份涂鸦是否包含用户主动挑选的彩墨笔画（非「随纸墨」）。
+    public static func hasCustomColorStrokes(in drawing: PKDrawing) -> Bool {
+        drawing.strokes.contains { !isAdaptivePaperInkColor($0.ink.color) }
+    }
+
+    /// 仅将属于任意纸面「随纸墨」的笔画重染为目标主墨色；用户主动挑选的彩墨笔画完整保留原色。
+    public static func recoloringAdaptiveStrokes(
+        in drawing: PKDrawing,
+        to targetColor: UIColor
+    ) -> (drawing: PKDrawing, didChange: Bool) {
+        guard !drawing.strokes.isEmpty else { return (drawing, false) }
+        var changed = false
+        let updatedStrokes: [PKStroke] = drawing.strokes.map { stroke in
+            guard isAdaptivePaperInkColor(stroke.ink.color) else {
+                return stroke
+            }
+            changed = true
+            let updatedInk = PKInk(stroke.ink.inkType, color: targetColor)
+            return PKStroke(
+                ink: updatedInk,
+                path: stroke.path,
+                transform: stroke.transform,
+                mask: stroke.mask
+            )
+        }
+        return changed ? (PKDrawing(strokes: updatedStrokes), true) : (drawing, false)
+    }
 }

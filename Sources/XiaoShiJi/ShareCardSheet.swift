@@ -75,11 +75,12 @@ struct ShareCardSheet: View {
     @State private var hint: String?
     @State private var hintIsError = false
     @State private var hintTask: Task<Void, Never>?
+    @State private var renderTask: Task<Void, Never>?
 
     init(content: ShareCardContent, onClose: @escaping () -> Void) {
         self.content = content
         self.onClose = onClose
-        self._showsPhoto = State(initialValue: content.photoImage != nil)
+        self._showsPhoto = State(initialValue: !content.photoImages.isEmpty || content.photoImage != nil)
         self._showsDoodle = State(initialValue: !content.drawing.strokes.isEmpty)
         self._showsNote = State(initialValue: !content.noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
@@ -124,15 +125,17 @@ struct ShareCardSheet: View {
                 didInitTheme = true
                 theme = ShareCardTheme.from(surface: preferences.surface, colorScheme: colorScheme)
             }
-            refreshRender()
+            scheduleRender(immediate: true)
         }
-        .onChange(of: theme) { _, _ in refreshRender() }
-        .onChange(of: showsPhoto) { _, _ in refreshRender() }
-        .onChange(of: showsDoodle) { _, _ in refreshRender() }
-        .onChange(of: showsNote) { _, _ in refreshRender() }
+        .onChange(of: theme) { _, _ in scheduleRender(immediate: false) }
+        .onChange(of: showsPhoto) { _, _ in scheduleRender(immediate: false) }
+        .onChange(of: showsDoodle) { _, _ in scheduleRender(immediate: false) }
+        .onChange(of: showsNote) { _, _ in scheduleRender(immediate: false) }
         .onDisappear {
             hintTask?.cancel()
             hintTask = nil
+            renderTask?.cancel()
+            renderTask = nil
         }
     }
 
@@ -420,8 +423,23 @@ struct ShareCardSheet: View {
 
     // MARK: 动作
 
-    private func refreshRender() {
-        rendered = ShareCardRenderer.render(
+    private func scheduleRender(immediate: Bool) {
+        renderTask?.cancel()
+        renderTask = nil
+        if immediate {
+            rendered = renderNow()
+            return
+        }
+        renderTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            renderTask = nil
+            rendered = renderNow()
+        }
+    }
+
+    private func renderNow() -> UIImage? {
+        ShareCardRenderer.render(
             content: content,
             theme: theme,
             showsDoodle: showsDoodle,
@@ -431,7 +449,17 @@ struct ShareCardSheet: View {
     }
 
     private func saveToPhotos() {
-        guard let image = rendered else { return }
+        let targetImage: UIImage?
+        if renderTask != nil || rendered == nil {
+            renderTask?.cancel()
+            renderTask = nil
+            let fresh = renderNow()
+            rendered = fresh
+            targetImage = fresh
+        } else {
+            targetImage = rendered
+        }
+        guard let image = targetImage else { return }
         isSaving = true
         Task { @MainActor in
             let outcome = await ShareCardSaver.save(image)

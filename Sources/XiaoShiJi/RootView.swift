@@ -28,11 +28,10 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            TodayScreen()
-                .allowsHitTesting(preferences.hasFinishedFirstRun)
-                .accessibilityHidden(!preferences.hasFinishedFirstRun)
-
-            if !preferences.hasFinishedFirstRun {
+            if preferences.hasFinishedFirstRun {
+                TodayScreen()
+                    .transition(.opacity)
+            } else {
                 GrugWelcomeView(surface: preferences.surface) {
                     finishFirstRun()
                 }
