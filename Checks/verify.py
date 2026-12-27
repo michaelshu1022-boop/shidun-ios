@@ -20,6 +20,7 @@ import json
 import math
 import plistlib
 import re
+import struct
 import sys
 from collections import Counter
 from pathlib import Path
@@ -320,8 +321,20 @@ def check_resources() -> None:
     detail = (ui / "StoneDetailView.swift").read_text(encoding="utf-8")
     for label, text in (("TodayScreen", today), ("StoneDetailView", detail)):
         check("DoodlePad(" in text, f"{label} 接入了涂鸦画布", f"{label} 还没接入 DoodlePad")
-        check("已涂鸦" in text, f"{label} 有「已涂鸦」标记", f"{label} 缺少「已涂鸦」标记")
         check("setDoodle(" in text, f"{label} 经 WisdomRepository 保存涂鸦", f"{label} 没有调用 WisdomRepository.setDoodle")
+    check("已涂鸦" in detail, "StoneDetailView 有「已涂鸦」标记", "StoneDetailView 缺少「已涂鸦」标记")
+    check(
+        "已涂鸦" not in today,
+        "TodayScreen 已移除「已涂鸦」标记",
+        "TodayScreen 仍包含已废弃的「已涂鸦」标记",
+    )
+    today_v2_symbols = ("PhotoStackView(", "GrugCalendarSheet(", "SketchWavyCapsule", "SketchScribbledDot")
+    missing_today_v2 = [sym for sym in today_v2_symbols if sym not in today]
+    check(
+        not missing_today_v2,
+        "TodayScreen 已接入 PhotoStackView、GrugCalendarSheet、SketchWavyCapsule 与 SketchScribbledDot",
+        f"TodayScreen 缺少 v2 核心组件: {missing_today_v2}",
+    )
 
     record_src = (ROOT / "Sources" / "Shared" / "Data" / "WisdomRecord.swift").read_text(encoding="utf-8")
     check("doodleData" in record_src, "WisdomRecord 有 doodleData 字段", "WisdomRecord 缺少 doodleData 字段")
@@ -550,8 +563,74 @@ def _pbx_extract_block(text: str, start_idx: int) -> str:
     return text[start_idx:]
 
 
-def check_grug_integration() -> None:
-    # 5.1 手写字体与双 Info.plist UIAppFonts
+def _read_ttf_cmap_codepoints(buf: bytes) -> set[int]:
+    """用纯 Python 标准库解析 TrueType/OpenType cmap 表（format 4 / format 12），返回覆盖的 Unicode 码位集合。"""
+    if len(buf) < 12:
+        return set()
+    _sfnt, num_tables = struct.unpack_from(">IH", buf, 0)
+    cmap_offset = None
+    for i in range(num_tables):
+        pos = 12 + i * 16
+        if pos + 16 > len(buf):
+            break
+        tag, _csum, offset, _length = struct.unpack_from(">4sIII", buf, pos)
+        if tag == b"cmap":
+            cmap_offset = offset
+            break
+    if cmap_offset is None or cmap_offset + 4 > len(buf):
+        return set()
+    _ver, num_sub = struct.unpack_from(">HH", buf, cmap_offset)
+    codepoints: set[int] = set()
+    for i in range(num_sub):
+        rec_off = cmap_offset + 4 + i * 8
+        if rec_off + 8 > len(buf):
+            break
+        _plat_id, _enc_id, sub_off = struct.unpack_from(">HHI", buf, rec_off)
+        off = cmap_offset + sub_off
+        if off + 2 > len(buf):
+            continue
+        fmt = struct.unpack_from(">H", buf, off)[0]
+        if fmt == 4 and off + 14 <= len(buf):
+            seg_count_x2 = struct.unpack_from(">H", buf, off + 6)[0]
+            seg_count = seg_count_x2 // 2
+            end_codes = struct.unpack_from(f">{seg_count}H", buf, off + 14)
+            start_codes = struct.unpack_from(f">{seg_count}H", buf, off + 16 + seg_count_x2)
+            id_deltas = struct.unpack_from(f">{seg_count}h", buf, off + 16 + 2 * seg_count_x2)
+            id_range_off_base = off + 16 + 3 * seg_count_x2
+            id_range_offs = struct.unpack_from(f">{seg_count}H", buf, id_range_off_base)
+            for s in range(seg_count):
+                sc, ec = start_codes[s], end_codes[s]
+                if sc == 0xFFFF and ec == 0xFFFF:
+                    continue
+                delta = id_deltas[s]
+                ro = id_range_offs[s]
+                for cp in range(sc, ec + 1):
+                    if ro == 0:
+                        gid = (cp + delta) & 0xFFFF
+                    else:
+                        addr = id_range_off_base + s * 2 + ro + (cp - sc) * 2
+                        if addr + 2 > len(buf):
+                            continue
+                        gid = struct.unpack_from(">H", buf, addr)[0]
+                        if gid != 0:
+                            gid = (gid + delta) & 0xFFFF
+                    if gid != 0:
+                        codepoints.add(cp)
+        elif fmt == 12 and off + 16 <= len(buf):
+            num_groups = struct.unpack_from(">I", buf, off + 12)[0]
+            for g in range(num_groups):
+                g_off = off + 16 + g * 12
+                if g_off + 12 > len(buf):
+                    break
+                sc, ec, start_gid = struct.unpack_from(">III", buf, g_off)
+                for cp in range(sc, ec + 1):
+                    if start_gid + (cp - sc) != 0:
+                        codepoints.add(cp)
+    return codepoints
+
+
+def check_grug_integration(entries: list[tuple[str, str]]) -> None:
+    # 5.1 手写字体与双 Info.plist UIAppFonts + 语录全字符 cmap 覆盖
     font_name = "Yozai-Medium-SC.ttf"
     font_path = ROOT / "Resources" / "Fonts" / font_name
     font_license = ROOT / "Resources" / "Fonts" / "LICENSE-OFL.txt"
@@ -561,11 +640,31 @@ def check_grug_integration() -> None:
         f"缺少手写字体文件 Resources/Fonts/{font_name}",
     )
     if font_path.is_file():
-        magic = font_path.read_bytes()[:4]
+        font_bytes = font_path.read_bytes()
+        magic = font_bytes[:4]
         check(
             magic in (b"\x00\x01\x00\x00", b"OTTO", b"true"),
             f"{font_name} TrueType/OpenType 文件头合法",
             f"{font_name} 文件头异常: {magic!r}",
+        )
+        cmap_codepoints = _read_ttf_cmap_codepoints(font_bytes)
+        check(
+            len(cmap_codepoints) > 0,
+            f"{font_name} cmap 表解析成功（覆盖 {len(cmap_codepoints)} 个 Unicode 码位）",
+            f"{font_name} cmap 表解析失败或为空",
+        )
+        missing_glyphs = sorted(
+            {
+                ch
+                for _, quote in entries
+                for ch in quote
+                if not ch.isspace() and ord(ch) not in cmap_codepoints
+            }
+        )
+        check(
+            not missing_glyphs,
+            f"WisdomLibrary 全部 {len(entries)} 条语录的每个汉字与标点 100% 被 {font_name} cmap 表覆盖",
+            f"{font_name} cmap 缺少语录字符（{len(missing_glyphs)} 个）: {''.join(missing_glyphs[:20])}",
         )
     check(font_license.is_file(), "字体开源协议 Resources/Fonts/LICENSE-OFL.txt 存在", "缺少 Resources/Fonts/LICENSE-OFL.txt")
 
@@ -635,7 +734,7 @@ def check_grug_integration() -> None:
         f"Lottie JSON 校验失败: {lottie_errors}",
     )
 
-    # 5.3 新增 Grug Swift 源文件存在性
+    # 5.3 新增 Grug / v2 Swift 源文件存在性
     expected_new_swift = [
         "Sources/Shared/Support/GrugFont.swift",
         "Sources/XiaoShiJi/LottieAnimationView.swift",
@@ -649,6 +748,19 @@ def check_grug_integration() -> None:
         not missing_swift,
         f"Grug 复刻新增的 {len(expected_new_swift)} 个核心 Swift 文件均存在",
         f"缺少新增 Swift 文件: {missing_swift}",
+    )
+
+    expected_v2_swift = [
+        "Sources/XiaoShiJi/JournalPhotoStore.swift",
+        "Sources/XiaoShiJi/PhotoStackView.swift",
+        "Sources/XiaoShiJi/GrugCalendarSheet.swift",
+        "Sources/XiaoShiJiWidget/XiaoShiJiCalendarWidget.swift",
+    ]
+    missing_v2_swift = [rel for rel in expected_v2_swift if not (ROOT / rel).is_file()]
+    check(
+        not missing_v2_swift,
+        f"v2 每日手帐新增的 {len(expected_v2_swift)} 个核心 Swift 文件均存在",
+        f"缺少 v2 新增 Swift 文件: {missing_v2_swift}",
     )
 
     # 5.4 XiaoShiJi.xcodeproj/project.pbxproj 完整性与双 Target 校验
@@ -786,6 +898,9 @@ def check_grug_integration() -> None:
             "Sources/XiaoShiJi/GrugStatusBar.swift",
             "Sources/XiaoShiJi/GrugControls.swift",
             "Sources/XiaoShiJi/GrugWelcomeView.swift",
+            "Sources/XiaoShiJi/JournalPhotoStore.swift",
+            "Sources/XiaoShiJi/PhotoStackView.swift",
+            "Sources/XiaoShiJi/GrugCalendarSheet.swift",
         }
         check(
             expected_app_new.issubset(app_sources)
@@ -797,6 +912,7 @@ def check_grug_integration() -> None:
         expected_widget_new = {
             "Sources/Shared/Support/GrugFont.swift",
             "Sources/XiaoShiJiWidget/XiaoShiJiWidgetIntent.swift",
+            "Sources/XiaoShiJiWidget/XiaoShiJiCalendarWidget.swift",
         }
         forbidden_widget_swift = {
             p
@@ -870,9 +986,11 @@ def check_grug_integration() -> None:
             "XiaoShiJiWidget 缺少 APPLICATION_EXTENSION_API_ONLY = YES 或 SUPPORTS_MACCATALYST = NO",
         )
 
-    # 5.5 小组件 6 种尺寸与 AppIntentConfiguration 校验
+    # 5.5 双小组件（今日小石 + 小石日历）、AppGroup 日历索引与 10 套纸色校验
     widget_swift_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiWidget.swift"
     intent_swift_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiWidgetIntent.swift"
+    bundle_swift_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiWidgetBundle.swift"
+    cal_widget_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiCalendarWidget.swift"
     if widget_swift_path.is_file() and intent_swift_path.is_file():
         w_src = widget_swift_path.read_text(encoding="utf-8")
         i_src = intent_swift_path.read_text(encoding="utf-8")
@@ -901,6 +1019,42 @@ def check_grug_integration() -> None:
             f"XiaoShiJiWidget 缺少小组件尺寸支持: {missing_families}",
         )
 
+    if bundle_swift_path.is_file():
+        b_src = bundle_swift_path.read_text(encoding="utf-8")
+        check(
+            "XiaoShiJiWidget(" in b_src and "XiaoShiJiCalendarWidget(" in b_src,
+            "XiaoShiJiWidgetBundle 同时注册了 XiaoShiJiWidget 与 XiaoShiJiCalendarWidget",
+            "XiaoShiJiWidgetBundle 未同时注册 XiaoShiJiWidget 与 XiaoShiJiCalendarWidget",
+        )
+
+    if cal_widget_path.is_file():
+        cw_src = cal_widget_path.read_text(encoding="utf-8")
+        cal_families = [".systemSmall", ".systemMedium", ".systemLarge"]
+        missing_cal_families = [fam for fam in cal_families if fam not in cw_src]
+        check(
+            "AppIntentConfiguration(" in cw_src
+            and "XiaoShiJiCalendarWidgetIntent" in cw_src
+            and not missing_cal_families,
+            "XiaoShiJiCalendarWidget 使用 AppIntentConfiguration 并支持小/中/大 3 种桌面尺寸",
+            f"XiaoShiJiCalendarWidget 配置或尺寸缺失: {missing_cal_families}",
+        )
+
+    app_group_src = (ROOT / "Sources" / "Shared" / "Support" / "AppGroup.swift").read_text(encoding="utf-8")
+    check(
+        "enum JournalCalendarIndex" in app_group_src and "struct JournalDayStatus" in app_group_src,
+        "AppGroup.swift 提供 JournalCalendarIndex 与 JournalDayStatus",
+        "AppGroup.swift 缺少 JournalCalendarIndex 或 JournalDayStatus",
+    )
+
+    pref_src = (ROOT / "Sources" / "Shared" / "Data" / "Preferences.swift").read_text(encoding="utf-8")
+    surface_block = pref_src.split("enum PaperSurface", 1)[-1].split("public var id", 1)[0]
+    surface_cases = re.findall(r"^\s*case\s+(\w+)", surface_block, flags=re.M)
+    check(
+        "lavender" in surface_cases and len(surface_cases) == 10,
+        f"Preferences.swift 的 PaperSurface 包含 lavender（共 {len(surface_cases)} 套纸色）",
+        f"Preferences.swift 的 PaperSurface 缺少 lavender 或套数不为 10：{surface_cases}",
+    )
+
 
 # ──────────────────────────────────────────────────────────────
 
@@ -914,8 +1068,8 @@ def main() -> int:
     check_resources()
     print("[4] Swift 源文件体检")
     check_swift()
-    print("[5] Grug 复刻：字体、Lottie、pbxproj 与 6 尺寸小组件")
-    check_grug_integration()
+    print("[5] Grug v2：字体 cmap、Lottie、pbxproj 与双小组件")
+    check_grug_integration(entries)
 
     print("\n".join(notes))
     print("=" * 46)

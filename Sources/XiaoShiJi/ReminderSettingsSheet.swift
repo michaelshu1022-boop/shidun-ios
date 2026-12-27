@@ -3,7 +3,7 @@
 //
 //  「每日提醒」设置：开不开、几点提醒，都在这一页。
 //  纯本地：通知由系统排，不联网。全量接入 GrugToggle、GrugLottieView(.loading)、
-//  GrugFont 与 GrugPressStyle，保留 didSyncInitial 防重复排程门控与 import UIKit。
+//  GrugFont 与 GrugPressStyle，适配全 10 套纸色，保留 didSyncInitial 防重复排程门控与 import UIKit。
 //
 
 import SwiftUI
@@ -48,6 +48,10 @@ struct ReminderSettingsSheet: View {
                 .padding(.bottom, 40)
             }
         }
+        .animation(
+            reduceMotion ? .none : .spring(response: 0.30, dampingFraction: 0.78),
+            value: enabled
+        )
         .task {
             syncFromPreferences()
             didSyncInitial = true
@@ -74,7 +78,7 @@ struct ReminderSettingsSheet: View {
                 Text("每日提醒")
                     .grugText(.title)
                     .foregroundStyle(palette.ink)
-                Text("到点提醒你来看今天这一句。不联网，都在手机里。")
+                Text("到点轻声叫你翻开今天的手帐。不联网，都在手机里。")
                     .grugText(.caption)
                     .foregroundStyle(palette.soft)
             }
@@ -103,7 +107,7 @@ struct ReminderSettingsSheet: View {
                         .grugText(.body)
                 }
                 .foregroundStyle(palette.ink)
-                Text(enabled ? "每天到点响一声，点开就看到今天那一句。" : "现在是不提醒的。")
+                Text(enabled ? "到点响一声，点开就能读一句、画两笔、贴张照片。" : "现在是不提醒的，想写的时候随时来。")
                     .grugText(.caption)
                     .foregroundStyle(palette.soft)
             }
@@ -193,7 +197,7 @@ struct ReminderSettingsSheet: View {
                 .frame(height: 4)
                 .accessibilityHidden(true)
 
-            Text("现在设的是 \(clockText)。")
+            Text("现在设的是 \(clockText)，轻声提醒不打扰。")
                 .grugText(.caption)
                 .foregroundStyle(palette.soft)
                 .monospacedDigit()
@@ -331,7 +335,7 @@ struct ReminderSettingsSheet: View {
             switch result {
             case .scheduled(let days):
                 hintIsError = false
-                hint = "排好了，接下来 \(days) 天都会准时提醒。"
+                hint = "排好了，接下来 \(days) 天都会准时叫你翻开新一页。"
             case .denied:
                 hintIsError = false
                 hint = nil

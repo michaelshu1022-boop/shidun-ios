@@ -1,13 +1,14 @@
 //
 //  TodayScreen.swift
 //
-//  「今日」——100% Grug 式全屏纯色单纸面主屏：
-//   · 顶部极简手绘操作栏：Lottie 阿砾待机呼吸 + 手写日期 + 9 套纸色圆点条 / 每日提醒 / 收进石匣（星芒动效） / 分享；
-//   · 上半屏直画插画舞台：与纸面融为一体，空画布循环 Lottie 铅笔引导，轻点就地开画且不与滚动抢手势，
-//     点击「画好了」触发星芒并同步小组件涂鸦快照；
-//   · 中下半屏无卡片语录：一纸一墨手写大字 + 长按语录交互（抄下来 / 念给我听 / 收进石匣 / 分享卡片 / 再翻一句）
-//     + 手绘下划线 + 分类印记 + 「已涂鸦」手绘标 + 轻量「我的随感」；
-//   · 底部 Grug 14 天横向历史缩略条 + 「日出再见」Lottie 槽位 + Grug 手绘竖椭圆分享入口。
+//  「小石记」极简 Grug 每日手帐单纸面主屏：
+//   · 极简手绘顶栏：左侧「小石记」+ 迷你非拟人叠石动效，右侧克制操作（涂鸦态撤销/完成，
+//     常态贴照片 PhotosPicker / 月历入口）+ 最右端 Grug 招牌手绘涂黑圆点（展开 10 套纸色条）；
+//   · 上半屏自由创作舞台：通透无边框纸面，点按直接涂鸦 + 拍立得堆积照片 PhotoStackView 清晰融合；
+//   · 中部纯净语录与无框随感：左对齐大字手写每日一句（长按抄下来 / 念给我听 / 分享卡片，无收藏），
+//     下方极简手写落款「小石记 M.d」（无分类标签、无多余角标）+ 一行原地记录手写随感；
+//   · 底部固定 Grug 横向手绘日历 Menu Bar：最左月历入口 + 近 30 天小篝火记录点 + 当前选中日高竖波浪手绘框
+//     （居中分享箭头 + 手绘微笑弧线，点按直达分享卡片）+ 最右四行叠字「明天 / 日出 / 再见 / 小石」。
 //
 
 import SwiftUI
@@ -15,34 +16,15 @@ import SwiftData
 import UIKit
 import Observation
 import PencilKit
-
-@Observable
-@MainActor
-final class TodayModel {
-    var preview: PreviewStone?
-    var savedWisdomIDs: Set<Int> = []
-    var readDays: Int = 0
-    var readVisits: Int = 0
-    var mood: AliyiMood = .calm
-    var errorText: String?
-
-    func refresh(using context: ModelContext) {
-        let repo = WisdomRepository(context: context)
-        let stats = repo.readingStats()
-        readDays = stats.days
-        readVisits = stats.visits
-        savedWisdomIDs = Self.shelfIDs(in: context)
-    }
-
-    static func shelfIDs(in context: ModelContext) -> Set<Int> {
-        let descriptor = FetchDescriptor<StoneShelfItem>()
-        let items = (try? context.fetch(descriptor)) ?? []
-        return Set(items.map { $0.wisdomID })
-    }
-}
+import PhotosUI
 
 @MainActor
 struct TodayScreen: View {
+
+    private enum StageMode: Equatable {
+        case doodle
+        case photos
+    }
 
     @Environment(\.modelContext) private var modelContext
     @Environment(PreferencesStore.self) private var preferences
@@ -50,103 +32,93 @@ struct TodayScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var model = TodayModel()
     @State private var daily = DailyWisdom(calendar: .autoupdatingCurrent)
-    @State private var todayRecord: WisdomRecord?
-    @State private var pastRecord: WisdomRecord?
+    @State private var selectedDate: Date = Calendar.autoupdatingCurrent.startOfDay(for: Date())
+    @State private var activeRecord: WisdomRecord?
+    @State private var lastLoadedDayNumber: Int?
 
-    // 阿砾与语音朗读
-    @State private var bubble: String?
-    @State private var bubbleTask: Task<Void, Never>?
-    @State private var nudge = 0
-    @State private var aliyiBouncing = false
-    @State private var aliyiBounceTask: Task<Void, Never>?
+    // 语音朗读与轻提示
     @State private var speaker = GrugQuoteSpeaker()
-
-    // 手绘轻提示与单次星芒动效
     @State private var toast: GrugToastState?
     @State private var toastTask: Task<Void, Never>?
-    @State private var favoriteSparkleTrigger = 0
-    @State private var showFavoriteSparkle = false
-    @State private var favoriteSparkleTask: Task<Void, Never>?
-    @State private var doodleSparkleTrigger = 0
-    @State private var showDoodleSparkle = false
-    @State private var doodleSparkleTask: Task<Void, Never>?
+    @State private var errorText: String?
 
-    // 9 套纸面换色圆点条
+    // 创作舞台单次星芒动效
+    @State private var stageSparkleTrigger = 0
+    @State private var showStageSparkle = false
+    @State private var stageSparkleTask: Task<Void, Never>?
+
+    // 10 套纸色快切条
     @State private var showPalettePicker = false
 
-    // 笔记
+    // 极简随感
     @State private var noteDraft: String = ""
     @State private var isEditingNote = false
     @FocusState private var noteFocused: Bool
 
-    // 回看 / 分享 / 提醒弹窗
-    @State private var showPastSheet = false
-    @State private var showShareSheet = false
-    @State private var showReminderSheet = false
-    @State private var reminderScheduler = ReminderScheduler()
-
-    // 涂鸦（缓存当前展示石头的 PKDrawing，避免在 body 每次渲染重复从磁盘解码）
+    // 涂鸦与堆积照片
     @State private var isDoodling = false
     @State private var activeDrawing = PKDrawing()
     @State private var doodleRevision = 0
+    @State private var doodleUndoTrigger = 0
+    @State private var canUndoDoodle = false
+    @State private var activePhotoFilenames: [String] = []
+    @State private var stageMode: StageMode = .doodle
+    @State private var pickedPhotoItems: [PhotosPickerItem] = []
+    @State private var photoImportTask: Task<Void, Never>?
 
-    // 底部 14 天横向往日缩略图条数据
-    @State private var recentStrip: [HistoryStripDay] = []
+    // 弹窗（通过 onDismiss 串行衔接二级弹窗，避免 iOS UIKit 同时转场冲突）
+    @State private var showCalendarSheet = false
+    @State private var showShareSheet = false
+    @State private var showReminderSheet = false
+    @State private var pendingOpenReminder = false
+    @State private var pendingReplayWelcome = false
+    @State private var reminderScheduler = ReminderScheduler()
+
+    // 底部近 30 天横向手绘日历条数据
+    @State private var recentStrip: [CalendarStripDay] = []
 
     private var palette: SurfacePalette {
         SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
     }
 
-    private var isPreviewing: Bool { model.preview != nil }
-
-    private var canDoodleActive: Bool {
-        if let preview = model.preview {
-            return preview.kind == .past && pastRecord != nil
-        }
-        return true
+    private var todayDayNumber: Int {
+        daily.dayNumber(of: Date())
     }
 
-    private var hasDoodle: Bool { !activeDrawing.strokes.isEmpty }
+    private var activeDayNumber: Int {
+        daily.dayNumber(of: selectedDate)
+    }
 
-    private var fallbackTodayWisdom: Wisdom { daily.today() }
-
-    private var activeWisdomID: Int {
-        if let preview = model.preview { return preview.wisdomID }
-        if let todayRecord { return todayRecord.wisdomID }
-        return fallbackTodayWisdom.id
+    private var isViewingToday: Bool {
+        activeDayNumber == todayDayNumber
     }
 
     private var activeWisdom: Wisdom {
-        WisdomLibrary.wisdom(id: activeWisdomID) ?? fallbackTodayWisdom
-    }
-
-    private var activeDate: Date {
-        if let preview = model.preview { return preview.day }
-        if let todayRecord { return todayRecord.day }
-        return Date()
-    }
-
-    private var activeRecordForNote: WisdomRecord? {
-        if let preview = model.preview {
-            return preview.kind == .past ? pastRecord : nil
+        if let record = activeRecord, let found = WisdomLibrary.wisdom(id: record.wisdomID) {
+            return found
         }
-        return todayRecord
+        return daily.wisdom(on: selectedDate)
     }
 
     private var activeStatementIdentity: String {
-        if let preview = model.preview {
-            return "preview-\(preview.id.uuidString)"
-        }
-        return "today-\(todayRecord?.dayNumber ?? daily.dayNumber(of: Date()))-\(activeWisdomID)"
+        "day-\(activeDayNumber)-\(activeWisdom.id)"
     }
 
-    private var isFavoriteOnActive: Bool {
-        if model.preview != nil {
-            return model.savedWisdomIDs.contains(activeWisdomID)
-        }
-        return (todayRecord?.isFavorite ?? false) || model.savedWisdomIDs.contains(activeWisdomID)
+    private var hasDoodle: Bool {
+        !activeDrawing.strokes.isEmpty
+    }
+
+    private var hasPhotos: Bool {
+        !activePhotoFilenames.isEmpty
+    }
+
+    private var displayNote: String {
+        (activeRecord?.noteText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var notePlaceholder: String {
+        isViewingToday ? "写一句今天的记事…" : "给这一天写一句记事…"
     }
 
     private var isSpeakingActiveQuote: Bool {
@@ -163,49 +135,37 @@ struct TodayScreen: View {
             PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 18) {
                     topChromeBar
 
                     if showPalettePicker {
                         surfacePickerBar
-                            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .move(edge: .top).combined(with: .opacity)
+                            )
                     }
 
-                    if let bubble {
-                        aliiyiBubbleBanner(bubble)
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: .topLeading).combined(with: .opacity))
-                    }
-
-                    if let errorText = model.errorText {
+                    if let errorText {
                         errorBanner(errorText)
                     }
 
-                    if isPreviewing {
-                        previewBanner
-                    }
+                    // 上半屏：无边框每日手帐自由创作舞台（直画涂鸦 + 堆积照片）
+                    creativeStage
 
-                    // Grug 核心：上半屏直画插画舞台（位于语录正上方，与整张纸融为一体）
-                    drawingStage
-
-                    // 中下半屏：无卡片语录正文，直接印在纸上，支持长按菜单
-                    wisdomCanvasBlock
-
-                    // 轻量「我的随感」
-                    if activeRecordForNote != nil {
-                        noteSection
-                    }
-
-                    // 底部 Grug 14 天横向历史缩略条 + 「日出再见」 + 竖椭圆分享入口
-                    historyStripSection
-
-                    footrow
+                    // 中部：纯净手写每日一句 + 极简落款「小石记 M.d」+ 无框手写随感
+                    wisdomAndNoteBlock
                 }
                 .padding(.horizontal, Metrics.pagePadding)
-                .padding(.top, 8)
-                .padding(.bottom, 28)
+                .padding(.top, 6)
+                .padding(.bottom, 24)
             }
             .scrollDisabled(isDoodling)
             .scrollDismissesKeyboard(.interactively)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomCalendarBar
         }
         .overlay(alignment: .top) {
             if let toast {
@@ -221,6 +181,10 @@ struct TodayScreen: View {
                 .allowsHitTesting(false)
             }
         }
+        .animation(
+            reduceMotion ? .none : .easeInOut(duration: 0.28),
+            value: preferences.surface
+        )
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -230,7 +194,7 @@ struct TodayScreen: View {
             }
         }
         .task(priority: .userInitiated) {
-            refreshTodayIfNeeded()
+            bootstrapTodayIfNeeded()
             await syncRemindersIfEnabled()
         }
         .onDisappear {
@@ -239,35 +203,58 @@ struct TodayScreen: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                refreshTodayIfNeeded()
+                handleForegroundRefresh()
                 Task { await syncRemindersIfEnabled() }
             }
         }
-        .onChange(of: todayRecord?.noteText) { _, newValue in
-            if !isEditingNote && !isPreviewing { noteDraft = newValue ?? "" }
+        .onChange(of: pickedPhotoItems) { _, newItems in
+            guard !newItems.isEmpty else { return }
+            let items = newItems
+            pickedPhotoItems = []
+            photoImportTask?.cancel()
+            photoImportTask = Task { @MainActor in
+                var loadedData: [Data] = []
+                for item in items {
+                    guard !Task.isCancelled else { return }
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        loadedData.append(data)
+                    }
+                }
+                guard !Task.isCancelled, !loadedData.isEmpty else { return }
+                addPhotoDataList(loadedData)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            refreshTodayIfNeeded()
+            handleForegroundRefresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-            refreshTodayIfNeeded()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .pastDayChosen)) { note in
-            guard let date = note.object as? Date else { return }
-            showPast(date: date)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .shelfNeedsReload)) { _ in
-            model.refresh(using: modelContext)
-            reloadHistoryStrip()
-            syncActiveNoteAndDrawingFromStore()
+            handleForegroundRefresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: .jumpToToday)) { _ in
-            goBackToToday()
-            refreshTodayIfNeeded()
+            selectJournalDate(Date(), logIfToday: true)
         }
-        .sheet(isPresented: $showPastSheet) {
-            PastDaysSheet()
-                .environment(preferences)
+        .onReceive(NotificationCenter.default.publisher(for: .openJournalCalendar)) { _ in
+            openCalendarSheet()
+        }
+        .sheet(isPresented: $showCalendarSheet, onDismiss: handleCalendarSheetDismissed) {
+            GrugCalendarSheet(
+                selectedDate: selectedDate,
+                palette: palette,
+                preferences: preferences,
+                onSelectDate: { chosenDate in
+                    showCalendarSheet = false
+                    selectJournalDate(chosenDate)
+                },
+                onOpenReminder: {
+                    pendingOpenReminder = true
+                    showCalendarSheet = false
+                },
+                onReplayWelcome: {
+                    pendingReplayWelcome = true
+                    showCalendarSheet = false
+                }
+            )
+            .environment(preferences)
         }
         .sheet(isPresented: $showShareSheet) {
             ShareCardSheet(content: shareContent) {
@@ -283,135 +270,141 @@ struct TodayScreen: View {
         }
     }
 
-    // MARK: - 顶部手绘极简栏（Lottie 阿砾 + 手写日期 + 四枚手绘按钮）
+    // MARK: - 1. 极简手绘顶栏（对标 Grug 实机截图）
 
     private var topChromeBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button {
-                pokeAliyi()
+                if isViewingToday {
+                    openCalendarSheet()
+                } else {
+                    selectJournalDate(Date())
+                }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("小石记")
+                        .font(GrugFont.sectionTitle)
+                        .foregroundStyle(palette.ink)
+
                     GrugLottieView(
                         .buddyIdle,
                         loopMode: .loop,
                         tintColor: palette.ink
                     )
-                    .frame(width: 40, height: 40)
-                    .scaleEffect(aliyiBouncing && !reduceMotion ? 1.12 : 1.0)
-                    .rotationEffect(.degrees(aliyiBouncing && !reduceMotion ? -7 : 0))
-                    .animation(
-                        reduceMotion ? .none : .spring(response: 0.26, dampingFraction: 0.56),
-                        value: aliyiBouncing
-                    )
+                    .frame(width: 28, height: 28)
                     .allowsHitTesting(false)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(DateLabels.day(activeDate))
-                            .font(GrugFont.caption.monospacedDigit())
-                            .foregroundStyle(palette.ink)
-                        Text(isPreviewing ? (model.preview?.shortTag ?? "往日") : "小石记")
+                    if !isViewingToday {
+                        Text("回今天")
                             .font(GrugFont.micro)
-                            .foregroundStyle(palette.soft)
+                            .foregroundStyle(palette.soft.opacity(0.84))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(
+                                SketchFrame(wobble: 1.1, seed: 2.6)
+                                    .stroke(palette.ink.opacity(0.24), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+                            )
+                            .transition(.opacity)
                     }
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.grugPress)
-            .accessibilityLabel("阿砾，\(model.mood.spokenName)，\(DateLabels.dayWithWeekday(activeDate))")
-            .accessibilityHint("轻点阿砾，听它说一句")
-            .sensoryFeedback(.impact(flexibility: .soft), trigger: nudge) { _, _ in
-                preferences.hapticsEnabled
-            }
+            .accessibilityLabel(isViewingToday ? "小石记，轻点打开月历与设置" : "小石记，轻点回到今天")
 
-            Spacer(minLength: 4)
+            Spacer(minLength: 8)
 
-            HStack(spacing: 2) {
-                chromeIconButton(
-                    icon: .palette,
-                    active: showPalettePicker,
-                    label: "切换纸面颜色"
-                ) {
+            HStack(spacing: 0) {
+                if isDoodling {
+                    Button {
+                        doodleUndoTrigger &+= 1
+                        if preferences.hapticsEnabled {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
+                    } label: {
+                        GrugIcon(.undo, size: 19, lineWidth: 1.85)
+                            .foregroundStyle(canUndoDoodle ? palette.ink : palette.soft.opacity(0.32))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.grugPress)
+                    .disabled(!canUndoDoodle)
+                    .accessibilityLabel("撤销上一笔")
+
+                    Button {
+                        finishDoodling()
+                    } label: {
+                        GrugIcon(.check, size: 19, lineWidth: 2.0)
+                            .foregroundStyle(palette.seal)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel("画好了，退出涂鸦")
+                } else {
+                    PhotosPicker(
+                        selection: $pickedPhotoItems,
+                        maxSelectionCount: 6,
+                        matching: .images
+                    ) {
+                        GrugIcon(.photo, size: 19, lineWidth: 1.7)
+                            .foregroundStyle(palette.ink.opacity(0.86))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel("给这一天贴照片")
+
+                    Button {
+                        openCalendarSheet()
+                    } label: {
+                        GrugIcon(.calendar, size: 19, lineWidth: 1.7)
+                            .foregroundStyle(palette.ink.opacity(0.86))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel("打开手绘月历与偏好设置")
+                }
+
+                // 最右侧固定：复刻 Grug 截图右上角手绘涂黑圆点，轻点展开 10 套纸色条
+                Button {
                     if reduceMotion {
                         showPalettePicker.toggle()
                     } else {
-                        withAnimation(.easeInOut(duration: 0.18)) { showPalettePicker.toggle() }
-                    }
-                }
-
-                chromeIconButton(
-                    icon: preferences.reminderEnabled ? .bellFilled : .bell,
-                    active: preferences.reminderEnabled,
-                    label: preferences.reminderEnabled ? "每日提醒已开，轻点修改时间" : "设置每日提醒"
-                ) {
-                    if isEditingNote { commitNote() }
-                    showReminderSheet = true
-                }
-
-                chromeIconButton(
-                    icon: isFavoriteOnActive ? .sealFilled : .seal,
-                    active: isFavoriteOnActive,
-                    label: isFavoriteOnActive ? "已收进石匣，轻点取消" : "收进石匣"
-                ) {
-                    toggleFavoriteOnActive()
-                }
-                .overlay {
-                    if showFavoriteSparkle {
-                        GrugLottieView(
-                            .sparkle,
-                            loopMode: .playOnce,
-                            tintColor: palette.seal,
-                            playTrigger: favoriteSparkleTrigger
-                        )
-                        .frame(width: 48, height: 48)
-                        .allowsHitTesting(false)
-                    }
-                }
-
-                // 略醒目的手绘分享按钮
-                Button {
-                    openShareSheet()
-                } label: {
-                    GrugIcon(.share, size: 19, lineWidth: 1.9)
-                        .foregroundStyle(palette.ink)
-                        .frame(width: 44, height: 44)
-                        .background {
-                            SketchCardBackground(
-                                fill: palette.card.opacity(0.68),
-                                border: palette.ink.opacity(0.55),
-                                lineWidth: 1.5,
-                                seed: 2.3
-                            )
-                            .padding(4)
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.76)) {
+                            showPalettePicker.toggle()
                         }
-                        .contentShape(Rectangle())
+                    }
+                    if preferences.hapticsEnabled {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                } label: {
+                    ZStack {
+                        SketchScribbledDot()
+                            .stroke(
+                                palette.ink,
+                                style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
+                            )
+                            .frame(width: 22, height: 22)
+                            .rotationEffect(.degrees(showPalettePicker && !reduceMotion ? 18 : 0))
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
-                .accessibilityLabel("分享这一页卡片")
+                .accessibilityLabel(showPalettePicker ? "收起纸面配色条" : "切换纸面颜色")
+                .accessibilityAddTraits(showPalettePicker ? .isSelected : [])
             }
         }
     }
 
-    private func chromeIconButton(
-        icon: GrugIconKind,
-        active: Bool,
-        label: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            GrugIcon(icon, size: 18, lineWidth: active ? 2.0 : 1.6)
-                .foregroundStyle(active ? palette.seal : palette.ink.opacity(0.84))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.grugPress)
-        .accessibilityLabel(label)
-    }
-
-    // MARK: - Grug 招牌：9 套纸色圆点条（含晨黄 / 暖陶，即时切换一纸一墨）
+    // MARK: - 10 套纸色圆点快切条（含截图同款薰衣草紫 lavender）
 
     private var surfacePickerBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 ForEach(PaperSurface.allCases) { surface in
                     let previewPalette = SurfacePalette(surface: surface, colorScheme: colorScheme)
                     let selected = preferences.surface == surface
@@ -422,25 +415,25 @@ struct TodayScreen: View {
                             ZStack {
                                 Circle()
                                     .fill(previewPalette.background)
-                                    .frame(width: 30, height: 30)
+                                    .frame(width: 28, height: 28)
                                     .overlay {
                                         Circle()
-                                            .strokeBorder(previewPalette.ink.opacity(0.48), lineWidth: 1.4)
+                                            .strokeBorder(previewPalette.ink.opacity(0.45), lineWidth: 1.3)
                                     }
                                 Circle()
                                     .fill(previewPalette.ink)
-                                    .frame(width: 8, height: 8)
+                                    .frame(width: 7, height: 7)
                                 if selected {
                                     SketchBorder(
-                                        color: palette.seal,
-                                        lineWidth: 2.0,
-                                        wobble: 1.3,
+                                        color: palette.ink,
+                                        lineWidth: 1.8,
+                                        wobble: 1.2,
                                         seed: 3.1
                                     )
-                                    .frame(width: 38, height: 38)
+                                    .frame(width: 36, height: 36)
                                 }
                             }
-                            .frame(width: 44, height: 40)
+                            .frame(width: 44, height: 38)
 
                             Text(surface.title)
                                 .font(GrugFont.micro)
@@ -453,14 +446,14 @@ struct TodayScreen: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
             .padding(.vertical, 6)
         }
         .background(
             SketchCardBackground(
-                fill: palette.card.opacity(0.65),
-                border: palette.ink.opacity(0.24),
-                lineWidth: 1.4,
+                fill: palette.card.opacity(0.62),
+                border: palette.ink.opacity(0.20),
+                lineWidth: 1.3,
                 seed: 2.8
             )
             .padding(2)
@@ -471,7 +464,7 @@ struct TodayScreen: View {
         if reduceMotion {
             preferences.surface = surface
         } else {
-            withAnimation(.easeInOut(duration: 0.22)) {
+            withAnimation(.easeInOut(duration: 0.28)) {
                 preferences.surface = surface
             }
         }
@@ -480,71 +473,13 @@ struct TodayScreen: View {
         }
     }
 
-    // MARK: - 阿砾轻点气泡与小动作
-
-    private func aliiyiBubbleBanner(_ text: String) -> some View {
-        HStack(spacing: 8) {
-            Text(text)
-                .grugText(.caption)
-                .foregroundStyle(palette.ink)
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(
-            SketchCardBackground(
-                fill: palette.card.opacity(0.85),
-                border: palette.ink.opacity(0.32),
-                lineWidth: 1.5,
-                seed: 1.7
-            )
-            .padding(2)
-        )
-        .accessibilityLabel("阿砾说：\(text)")
-    }
-
-    private func pokeAliyi() {
-        nudge += 1
-        aliyiBouncing = true
-        aliyiBounceTask?.cancel()
-        aliyiBounceTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(260))
-            guard !Task.isCancelled else { return }
-            aliyiBouncing = false
-        }
-
-        let line = AliyiVoice.nextLine(after: bubble)
-        if reduceMotion {
-            bubble = line
-        } else {
-            withAnimation(.spring(duration: 0.28, bounce: 0.35)) { bubble = line }
-        }
-        if !isPreviewing { model.mood = .giggle }
-        AccessibilityNotification.Announcement("阿砾说：\(line)").post()
-        bubbleTask?.cancel()
-        bubbleTask = Task { @MainActor in
-            guard !Task.isCancelled else { return }
-            try? await Task.sleep(for: .seconds(3.2))
-            guard !Task.isCancelled else { return }
-            if reduceMotion {
-                bubble = nil
-            } else {
-                withAnimation(.easeOut(duration: 0.2)) { bubble = nil }
-            }
-            if !isPreviewing { model.mood = .calm }
-        }
-    }
-
-    // MARK: - 提示与预览横幅
-
     private func errorBanner(_ message: String) -> some View {
         HStack(spacing: 8) {
             Text(message)
                 .grugText(.caption)
                 .foregroundStyle(palette.ink)
             Spacer()
-            Button("知道了") { model.errorText = nil }
+            Button("知道了") { errorText = nil }
                 .font(GrugFont.label)
                 .foregroundStyle(palette.seal)
                 .frame(minWidth: 44, minHeight: 36)
@@ -562,130 +497,29 @@ struct TodayScreen: View {
         )
     }
 
-    private var previewBanner: some View {
-        HStack(spacing: 8) {
-            Text(model.preview?.bannerText ?? "")
-                .font(GrugFont.label)
-                .foregroundStyle(palette.seal)
-            Spacer()
-            Button("回到今天") { goBackToToday() }
-                .font(GrugFont.label)
-                .foregroundStyle(palette.ink)
-                .frame(minWidth: 44, minHeight: 40)
-                .contentShape(Rectangle())
-                .buttonStyle(.grugPress)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 2)
-        .background(
-            SketchCardBackground(
-                fill: palette.ink.opacity(0.06),
-                border: palette.ink.opacity(0.24),
-                lineWidth: 1.4,
-                seed: 5.5
-            )
-            .padding(2)
-        )
-    }
+    // MARK: - 2. 上半屏每日手帐自由创作舞台（直画涂鸦 + 堆积照片）
 
-    // MARK: - Grug 上半屏直画插画舞台（与纸面融为一体，点按即地开画）
-
-    private var drawingStage: some View {
+    private var creativeStage: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if isDoodling && canDoodleActive {
-                DoodlePad(
-                    initialDrawing: activeDrawing,
-                    revision: doodleRevision,
-                    style: .inlineGrug,
-                    canvasHeight: 226,
-                    isEditable: true,
-                    showsToolsByDefault: false,
-                    ensureRecord: { ensureDoodleTargetRecord() },
-                    onSave: { record, newDrawing in
-                        activeDrawing = newDrawing
-                        WisdomRepository(context: modelContext, daily: daily).setDoodle(newDrawing, on: record)
-                        if record.dayNumber == daily.dayNumber(of: Date()) {
-                            WidgetDoodleCache.sync(drawing: newDrawing, dayNumber: record.dayNumber)
-                        }
-                        reloadHistoryStrip()
-                    }
-                )
-                .overlay(alignment: .topTrailing) {
-                    Button {
-                        finishDoodling()
-                    } label: {
-                        HStack(spacing: 4) {
-                            GrugIcon(.check, size: 13)
-                            Text("画好了")
-                                .font(GrugFont.label)
-                        }
-                        .foregroundStyle(palette.seal)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 36)
-                        .background(
-                            SketchCardBackground(
-                                fill: palette.background.opacity(0.92),
-                                border: palette.seal.opacity(0.55),
-                                lineWidth: 1.4,
-                                seed: 3.9
-                            )
-                            .padding(2)
-                        )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.grugPress)
-                    .padding(4)
-                    .accessibilityLabel("完成涂鸦并恢复页面滚动")
-                }
+            if isDoodling {
+                activeDoodleEditor
+            } else if hasPhotos && hasDoodle {
+                dualMediaStage
+            } else if hasPhotos {
+                photosOnlyStage
+            } else if hasDoodle {
+                doodleOnlyStage
             } else {
-                Button {
-                    guard canDoodleActive else { return }
-                    if isEditingNote { commitNote() }
-                    if reduceMotion {
-                        isDoodling = true
-                    } else {
-                        withAnimation(.easeInOut(duration: 0.18)) { isDoodling = true }
-                    }
-                } label: {
-                    ZStack {
-                        if hasDoodle {
-                            DoodlePreview(drawing: activeDrawing, tintColor: palette.ink, padding: 8)
-                        } else if canDoodleActive {
-                            VStack(spacing: 6) {
-                                GrugLottieView(
-                                    .drawHint,
-                                    loopMode: .loop,
-                                    tintColor: palette.soft
-                                )
-                                .frame(width: 64, height: 64)
-                                .allowsHitTesting(false)
-
-                                Text(model.preview == nil ? "给今天画两笔" : "给这一天画两笔")
-                                    .grugText(.caption)
-                                    .foregroundStyle(palette.soft.opacity(0.84))
-                            }
-                        } else {
-                            Text("随手翻到的一句")
-                                .grugText(.caption)
-                                .foregroundStyle(palette.soft.opacity(0.76))
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: hasDoodle ? 210 : 162)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.grugPress)
-                .disabled(!canDoodleActive)
-                .accessibilityLabel(hasDoodle ? "今日涂鸦画作，轻点继续画" : "空白画布，轻点开始涂鸦")
+                emptyCreativeStage
             }
         }
         .overlay(alignment: .center) {
-            if showDoodleSparkle {
+            if showStageSparkle {
                 GrugLottieView(
                     .sparkle,
                     loopMode: .playOnce,
                     tintColor: palette.seal,
-                    playTrigger: doodleSparkleTrigger
+                    playTrigger: stageSparkleTrigger
                 )
                 .frame(width: 96, height: 96)
                 .allowsHitTesting(false)
@@ -693,29 +527,252 @@ struct TodayScreen: View {
         }
     }
 
-    private func finishDoodling() {
+    private var activeDoodleEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if hasPhotos {
+                HStack {
+                    Button {
+                        finishDoodling(switchToPhotos: true)
+                    } label: {
+                        HStack(spacing: 5) {
+                            GrugIcon(.photo, size: 13, lineWidth: 1.55)
+                            Text("看照片 (\(activePhotoFilenames.count))")
+                                .font(GrugFont.micro.monospacedDigit())
+                        }
+                        .foregroundStyle(palette.soft)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            SketchFrame(wobble: 1.1, seed: 4.2)
+                                .stroke(palette.ink.opacity(0.22), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+                        )
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel("退出涂鸦，查看照片堆")
+                    Spacer()
+                }
+            }
+
+            DoodlePad(
+                initialDrawing: activeDrawing,
+                revision: doodleRevision,
+                style: .inlineGrug,
+                canvasHeight: 236,
+                isEditable: true,
+                showsToolsByDefault: false,
+                undoTrigger: doodleUndoTrigger,
+                ensureRecord: { ensureActiveRecord() },
+                onSave: { record, newDrawing in
+                    activeDrawing = newDrawing
+                    let repo = WisdomRepository(context: modelContext, daily: daily)
+                    repo.setDoodle(newDrawing, on: record)
+                    repo.syncCalendarIndex()
+                    if record.dayNumber == todayDayNumber {
+                        WidgetDoodleCache.sync(drawing: newDrawing, dayNumber: record.dayNumber)
+                    }
+                    reloadHistoryStrip()
+                },
+                onUndoStateChange: { canUndo in
+                    canUndoDoodle = canUndo
+                }
+            )
+        }
+    }
+
+    private var dualMediaStage: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                stageModeButton(title: "照片 \(activePhotoFilenames.count)", icon: .photo, mode: .photos)
+                stageModeButton(title: "涂鸦", icon: .pen, mode: .doodle)
+                Spacer()
+                if stageMode == .doodle {
+                    Button {
+                        enterDoodling()
+                    } label: {
+                        Text("继续画")
+                            .font(GrugFont.micro)
+                            .foregroundStyle(palette.soft)
+                            .frame(minWidth: 44, minHeight: 36, alignment: .trailing)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.grugPress)
+                }
+            }
+
+            if stageMode == .photos {
+                PhotoStackView(
+                    dayNumber: activeDayNumber,
+                    filenames: activePhotoFilenames,
+                    palette: palette,
+                    onAddPhotos: { addPhotoDataList($0) },
+                    onRemovePhoto: { removePhoto(filename: $0) },
+                    onCycleOrder: { reorderPhotos($0) }
+                )
+                .frame(maxWidth: .infinity)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+            } else {
+                doodleOnlyStage
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
+            }
+        }
+    }
+
+    private func stageModeButton(title: String, icon: GrugIconKind, mode: StageMode) -> some View {
+        let selected = stageMode == mode
+        return Button {
+            if reduceMotion {
+                stageMode = mode
+            } else {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                    stageMode = mode
+                }
+            }
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+        } label: {
+            VStack(spacing: 3) {
+                HStack(spacing: 5) {
+                    GrugIcon(icon, size: 13, lineWidth: selected ? 1.8 : 1.4)
+                    Text(title)
+                        .font(GrugFont.label.monospacedDigit())
+                }
+                .foregroundStyle(selected ? palette.ink : palette.soft.opacity(0.68))
+
+                SketchUnderline(seed: mode == .photos ? 1.4 : 3.2)
+                    .stroke(
+                        selected ? palette.ink.opacity(0.75) : Color.clear,
+                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                    )
+                    .frame(height: 4)
+            }
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.grugPress)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var photosOnlyStage: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            PhotoStackView(
+                dayNumber: activeDayNumber,
+                filenames: activePhotoFilenames,
+                palette: palette,
+                onAddPhotos: { addPhotoDataList($0) },
+                onRemovePhoto: { removePhoto(filename: $0) },
+                onCycleOrder: { reorderPhotos($0) }
+            )
+            .frame(maxWidth: .infinity)
+
+            Button {
+                enterDoodling()
+            } label: {
+                HStack(spacing: 5) {
+                    GrugIcon(.pen, size: 13, lineWidth: 1.55)
+                    Text("再画两笔")
+                        .font(GrugFont.micro)
+                }
+                .foregroundStyle(palette.soft.opacity(0.76))
+                .padding(.horizontal, 6)
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.grugPress)
+            .accessibilityLabel("在这一天上随手涂鸦")
+        }
+    }
+
+    private var doodleOnlyStage: some View {
+        Button {
+            enterDoodling()
+        } label: {
+            DoodlePreview(drawing: activeDrawing, tintColor: palette.ink, padding: 8)
+                .frame(maxWidth: .infinity)
+                .frame(height: 218)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.grugPress)
+        .accessibilityLabel("手帐涂鸦画作，轻点继续画")
+    }
+
+    private var emptyCreativeStage: some View {
+        Button {
+            enterDoodling()
+        } label: {
+            VStack(spacing: 8) {
+                GrugLottieView(
+                    .drawHint,
+                    loopMode: .loop,
+                    tintColor: palette.soft.opacity(0.74)
+                )
+                .frame(width: 66, height: 66)
+                .allowsHitTesting(false)
+
+                Text("点这里画两笔，或右上角贴照片")
+                    .grugText(.caption)
+                    .foregroundStyle(palette.soft.opacity(0.76))
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 196)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.grugPress)
+        .accessibilityLabel("空白手帐画布，轻点开始涂鸦，或点击右上角贴照片")
+    }
+
+    private func enterDoodling() {
+        if isEditingNote { commitNote() }
+        canUndoDoodle = false
+        stageMode = .doodle
+        if reduceMotion {
+            isDoodling = true
+        } else {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
+                isDoodling = true
+            }
+        }
+    }
+
+    private func finishDoodling(switchToPhotos: Bool = false) {
         if reduceMotion {
             isDoodling = false
+            if switchToPhotos && hasPhotos {
+                stageMode = .photos
+            } else if hasDoodle {
+                stageMode = .doodle
+            }
         } else {
-            withAnimation(.easeInOut(duration: 0.16)) { isDoodling = false }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
+                isDoodling = false
+                if switchToPhotos && hasPhotos {
+                    stageMode = .photos
+                } else if hasDoodle {
+                    stageMode = .doodle
+                }
+            }
         }
-        if let record = activeRecordForNote, record.dayNumber == daily.dayNumber(of: Date()) {
-            WidgetDoodleCache.sync(drawing: activeDrawing, dayNumber: record.dayNumber)
-        } else if !isPreviewing {
-            let todayDayNumber = todayRecord?.dayNumber ?? daily.dayNumber(of: Date())
-            WidgetDoodleCache.sync(drawing: activeDrawing, dayNumber: todayDayNumber)
+
+        if isViewingToday {
+            WidgetDoodleCache.sync(drawing: activeDrawing, dayNumber: activeDayNumber)
         }
-        if hasDoodle {
-            triggerDoodleSparkle()
+        let repo = WisdomRepository(context: modelContext, daily: daily)
+        repo.syncCalendarIndex()
+        reloadHistoryStrip()
+
+        if hasDoodle && !switchToPhotos {
+            triggerStageSparkle()
             if preferences.hapticsEnabled {
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             }
         }
     }
 
-    // MARK: - 中下半屏：无卡片语录正文 + 长按语录交互（grug press word long）
+    // MARK: - 3. 中部纯净语录 + 极简落款「小石记 M.d」+ 无框手写随感
 
-    private var wisdomCanvasBlock: some View {
+    private var wisdomAndNoteBlock: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(activeWisdom.text)
                 .font(GrugFont.statementFont(for: activeWisdom.text))
@@ -726,9 +783,17 @@ struct TodayScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .accessibilityAddTraits(.isHeader)
-                .accessibilityHint("长按可抄下来、听朗读、收进石匣或做成分享卡片")
+                .accessibilityHint("长按可抄下来、听朗读或做成分享卡片")
                 .id(activeStatementIdentity)
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 6)))
+                .contentTransition(.opacity)
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .opacity.combined(with: .offset(y: 8)),
+                            removal: .opacity.combined(with: .offset(y: -6))
+                        )
+                )
                 .contextMenu {
                     Button {
                         copyActiveWisdom()
@@ -746,26 +811,9 @@ struct TodayScreen: View {
                     }
 
                     Button {
-                        toggleFavoriteOnActive()
-                    } label: {
-                        Label(
-                            isFavoriteOnActive ? "移出石匣" : "收进石匣",
-                            systemImage: isFavoriteOnActive ? "bookmark.slash" : "bookmark"
-                        )
-                    }
-
-                    Button {
                         openShareSheet()
                     } label: {
                         Label("做成分享卡片", systemImage: "square.and.arrow.up")
-                    }
-
-                    Divider()
-
-                    Button {
-                        flipOne()
-                    } label: {
-                        Label("再翻一句", systemImage: "shuffle")
                     }
                 }
 
@@ -791,364 +839,318 @@ struct TodayScreen: View {
                 .accessibilityLabel("停止朗读当前语录")
             }
 
-            SketchUnderline(seed: 0.9)
-                .stroke(palette.ink.opacity(0.28), style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
-                .frame(height: 6)
-                .padding(.trailing, 88)
+            // 精准还原截图的 `grug 12.27` 极简手写落款（无分类标签、无多余角标）
+            Text("小石记 \(Self.dotDate(selectedDate))")
+                .font(GrugFont.caption.monospacedDigit())
+                .foregroundStyle(palette.soft.opacity(0.86))
+                .id("sig-\(activeDayNumber)")
+                .transition(.opacity)
 
-            HStack(spacing: 10) {
-                ThemeChip(title: activeWisdom.theme.title, palette: palette)
-
-                if hasDoodle && canDoodleActive {
-                    Text("已涂鸦")
-                        .font(GrugFont.label)
-                        .foregroundStyle(palette.seal)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            SketchFrame(wobble: 1.3, seed: 2.9)
-                                .stroke(palette.seal.opacity(0.50), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
-                        )
-                        .accessibilityLabel("这一块已经涂鸦")
-                }
-
-                Spacer(minLength: 0)
-
-                Text(model.preview?.footnote ?? "今天的这一块，只属于今天。")
-                    .font(GrugFont.micro)
-                    .foregroundStyle(palette.soft)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
+            // 极简无框手写随感区
+            noteSection
+                .padding(.top, 2)
         }
-        .padding(.vertical, 6)
     }
-
-    // MARK: - 轻量「我的随感」
 
     private var noteSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("我的随感")
-                    .grugText(.caption)
-                    .foregroundStyle(palette.soft)
-                Spacer()
-                if isEditingNote {
-                    Button("完成") { commitNote() }
+        VStack(alignment: .leading, spacing: 6) {
+            if isEditingNote {
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField(notePlaceholder, text: $noteDraft, axis: .vertical)
+                        .lineLimit(1...6)
+                        .grugText(.note)
+                        .foregroundStyle(palette.ink)
+                        .focused($noteFocused)
+                        .submitLabel(.done)
+                        .onSubmit { commitNote() }
+
+                    HStack(spacing: 10) {
+                        SketchUnderline(seed: 5.1)
+                            .stroke(palette.ink.opacity(0.28), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                            .frame(height: 4)
+
+                        Button("完成") {
+                            commitNote()
+                        }
                         .font(GrugFont.label)
                         .foregroundStyle(palette.seal)
                         .frame(minWidth: 44, minHeight: 36, alignment: .trailing)
                         .contentShape(Rectangle())
                         .buttonStyle(.grugPress)
-                } else {
-                    Button(displayNote.isEmpty ? "写一句" : "改一改") { beginEditingNote() }
-                        .font(GrugFont.label)
-                        .foregroundStyle(palette.soft)
-                        .frame(minWidth: 44, minHeight: 36, alignment: .trailing)
-                        .contentShape(Rectangle())
-                        .buttonStyle(.grugPress)
-                }
-            }
-
-            if isEditingNote {
-                TextField("想说什么，就写一句。", text: $noteDraft, axis: .vertical)
-                    .lineLimit(2...6)
-                    .grugText(.note)
-                    .foregroundStyle(palette.ink)
-                    .focused($noteFocused)
-                    .padding(12)
-                    .background(
-                        SketchCardBackground(
-                            fill: palette.card.opacity(0.75),
-                            border: palette.ink.opacity(0.32),
-                            lineWidth: 1.5,
-                            seed: 3.3
-                        )
-                        .padding(2)
-                    )
-            } else {
-                Button { beginEditingNote() } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(displayNote.isEmpty ? "想给自己留一句什么？点这里写。" : displayNote)
-                            .grugText(.note)
-                            .foregroundStyle(displayNote.isEmpty ? palette.soft.opacity(0.78) : palette.ink)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                        SketchUnderline(seed: 5.1)
-                            .stroke(palette.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                            .frame(height: 4)
                     }
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
+                }
+            } else {
+                Button {
+                    beginEditingNote()
+                } label: {
+                    Text(displayNote.isEmpty ? notePlaceholder : displayNote)
+                        .grugText(.note)
+                        .foregroundStyle(displayNote.isEmpty ? palette.soft.opacity(0.52) : palette.ink.opacity(0.88))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
+                .accessibilityLabel(displayNote.isEmpty ? "记事空白，轻点写一句今天的记事" : "今日记事：\(displayNote)，轻点编辑")
             }
         }
-    }
-
-    private var displayNote: String {
-        (activeRecordForNote?.noteText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func beginEditingNote() {
         isDoodling = false
-        noteDraft = activeRecordForNote?.noteText ?? ""
+        noteDraft = activeRecord?.noteText ?? ""
         if reduceMotion {
             isEditingNote = true
         } else {
-            withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = true }
+            withAnimation(.easeInOut(duration: 0.16)) { isEditingNote = true }
         }
         noteFocused = true
     }
 
     private func commitNote() {
-        guard let target = activeRecordForNote else {
-            isEditingNote = false
-            noteFocused = false
-            return
-        }
         let trimmed = noteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        WisdomRepository(context: modelContext, daily: daily).setNote(trimmed, on: target)
-        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
+        let hadExistingRecord = activeRecord != nil
+        if !trimmed.isEmpty || hadExistingRecord {
+            if let target = ensureActiveRecord() {
+                let repo = WisdomRepository(context: modelContext, daily: daily)
+                repo.setNote(trimmed, on: target)
+                repo.syncCalendarIndex()
+                reloadHistoryStrip()
+                NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
+            }
+        }
         if reduceMotion {
             isEditingNote = false
         } else {
-            withAnimation(.easeInOut(duration: 0.15)) { isEditingNote = false }
+            withAnimation(.easeInOut(duration: 0.16)) { isEditingNote = false }
         }
         noteFocused = false
     }
 
-    // MARK: - 底部 Grug 14 天横向历史缩略条 + 「日出再见」 + 手绘竖椭圆分享入口
+    // MARK: - 4. 底部 Menu Bar = Grug 横向手绘日历条（100% 复刻截图）
 
-    private var historyStripSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SketchUnderline(seed: 4.3)
-                .stroke(palette.ink.opacity(0.16), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                .frame(height: 5)
-
-            HStack(alignment: .top, spacing: 10) {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 10) {
-                            ForEach(recentStrip) { item in
-                                historyStripItem(item)
-                                    .id(item.id)
-                            }
-
-                            // 致敬 Grug 的 "grug back sun rise" 明日占位槽
-                            VStack(spacing: 4) {
-                                ZStack {
-                                    SketchFrame(wobble: 1.4, seed: 7.7)
-                                        .stroke(
-                                            palette.ink.opacity(0.24),
-                                            style: StrokeStyle(lineWidth: 1.3, lineCap: .round, dash: [4, 3])
-                                        )
-                                    GrugLottieView(
-                                        .sunrise,
-                                        loopMode: .loop,
-                                        tintColor: palette.ink
-                                    )
-                                    .frame(width: 38, height: 28)
-                                    .allowsHitTesting(false)
-                                }
-                                .frame(width: 48, height: 48)
-
-                                Text("日出\n再见")
-                                    .font(GrugFont.micro)
-                                    .lineSpacing(1)
-                                    .multilineTextAlignment(.center)
-                                    .foregroundStyle(palette.soft.opacity(0.84))
-                            }
-                            .id("sunrise-slot")
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("明天日出再见")
+    private var bottomCalendarBar: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .bottom, spacing: 14) {
+                    // 最左侧起点：手绘月历入口
+                    Button {
+                        openCalendarSheet()
+                    } label: {
+                        VStack(spacing: 6) {
+                            GrugIcon(.calendar, size: 22, lineWidth: 1.7)
+                                .foregroundStyle(palette.ink.opacity(0.78))
+                                .frame(width: 38, height: 38)
+                            Text("全部")
+                                .font(GrugFont.micro)
+                                .foregroundStyle(palette.soft.opacity(0.86))
                         }
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 2)
+                        .frame(minWidth: 44, minHeight: 74)
+                        .contentShape(Rectangle())
                     }
-                    .onAppear {
-                        proxy.scrollTo("sunrise-slot", anchor: .trailing)
+                    .buttonStyle(.grugPress)
+                    .id("calendar-all")
+                    .accessibilityLabel("打开全部手绘月历")
+
+                    // 近 30 天日期序列
+                    ForEach(recentStrip) { item in
+                        calendarBarItem(item)
+                            .id(item.dayNumber)
                     }
-                    .onChange(of: recentStrip.count) { _, _ in
-                        proxy.scrollTo("sunrise-slot", anchor: .trailing)
+
+                    // 最右侧明日等待槽（复刻截图 4 行叠字）
+                    tomorrowWaitingSlot
+                        .id("tomorrow-slot")
+                }
+                .padding(.horizontal, Metrics.pagePadding)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
+            }
+            .onAppear {
+                proxy.scrollTo(activeDayNumber, anchor: .center)
+            }
+            .onChange(of: activeDayNumber) { _, newDay in
+                if reduceMotion {
+                    proxy.scrollTo(newDay, anchor: .center)
+                } else {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
+                        proxy.scrollTo(newDay, anchor: .center)
                     }
                 }
-
-                // Grug 风格手绘竖椭圆大分享入口
-                verticalOvalShareButton
-                    .padding(.top, 2)
+            }
+            .onChange(of: recentStrip.count) { _, _ in
+                proxy.scrollTo(activeDayNumber, anchor: .center)
             }
         }
+        .background(
+            LinearGradient(
+                colors: [
+                    palette.background.opacity(0.0),
+                    palette.background.opacity(0.90),
+                    palette.background.opacity(0.98)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("底部手绘日历条")
     }
 
-    private var verticalOvalShareButton: some View {
-        Button {
-            openShareSheet()
-        } label: {
-            VStack(spacing: 4) {
-                GrugIcon(.share, size: 18, lineWidth: 1.8)
-                Text("分享")
-                    .font(GrugFont.micro)
-            }
-            .foregroundStyle(palette.ink)
-            .frame(width: 48, height: 70)
-            .background {
+    @ViewBuilder
+    private func calendarBarItem(_ item: CalendarStripDay) -> some View {
+        let isSelected = item.dayNumber == activeDayNumber
+
+        if isSelected {
+            // 核心视觉焦点：高竖不规则波浪手绘框（54×82pt）+ 居中分享箭头 + 底部手绘微笑弧线
+            Button {
+                openShareSheet()
+            } label: {
                 ZStack {
-                    SketchVerticalOvalShape(seed: 3.7)
-                        .fill(palette.card.opacity(0.76))
-                    SketchVerticalOvalShape(seed: 3.7)
+                    SketchWavyCapsule()
+                        .fill(palette.background.opacity(0.35))
+
+                    SketchWavyCapsule()
                         .stroke(
-                            palette.ink.opacity(0.72),
-                            style: StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
+                            palette.ink,
+                            style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round)
+                        )
+
+                    VStack(spacing: 11) {
+                        GrugIcon(.share, size: 21, lineWidth: 2.0)
+                            .foregroundStyle(palette.ink)
+
+                        SketchSmileArcShape()
+                            .stroke(
+                                palette.ink.opacity(0.92),
+                                style: StrokeStyle(lineWidth: 1.9, lineCap: .round)
+                            )
+                            .frame(width: 24, height: 8)
+                    }
+                    .padding(.top, 2)
+                }
+                .frame(width: 54, height: 82)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.grugPress)
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+            .accessibilityLabel("\(DateLabels.day(item.date))，当前选中，轻点做成分享卡片")
+            .accessibilityAddTraits(.isSelected)
+        } else {
+            // 历史日期项：手绘小篝火 + 内容实心小墨点 + 手写 M.d 日期
+            Button {
+                selectJournalDate(item.date)
+            } label: {
+                VStack(spacing: 6) {
+                    ZStack(alignment: .topTrailing) {
+                        GrugIcon(.campfire, size: 24, lineWidth: 1.65)
+                            .foregroundStyle(
+                                palette.ink.opacity(item.hasAnyContent ? 0.90 : 0.56)
+                            )
+
+                        if item.hasAnyContent {
+                            Circle()
+                                .fill(item.hasPhotos ? palette.seal : palette.ink)
+                                .frame(width: 5.5, height: 5.5)
+                                .offset(x: 4, y: -1)
+                        }
+                    }
+                    .frame(width: 38, height: 38)
+
+                    Text(Self.dotDate(item.date))
+                        .font(GrugFont.micro.monospacedDigit())
+                        .foregroundStyle(
+                            palette.ink.opacity(item.hasAnyContent ? 0.86 : 0.62)
                         )
                 }
+                .frame(minWidth: 44, minHeight: 74)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.grugPress)
+            .accessibilityLabel("\(DateLabels.day(item.date))\(item.hasAnyContent ? "，留有手帐记录" : "")")
         }
-        .buttonStyle(.grugPress)
-        .accessibilityLabel("做成分享卡片")
-        .accessibilityHint("打开手写分享卡片，保存或分享给朋友")
     }
 
-    private func historyStripItem(_ item: HistoryStripDay) -> some View {
-        let isSelected: Bool = {
-            if let preview = model.preview {
-                return preview.kind == .past && preview.dayNumber == item.dayNumber
+    private var tomorrowWaitingSlot: some View {
+        Button {
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             }
-            return item.isToday
-        }()
-
-        return Button {
-            if item.isToday {
-                goBackToToday()
-            } else {
-                showPast(date: item.date)
-            }
+            showToast("明天太阳升起，新的一页会来", icon: .sunrise)
         } label: {
-            VStack(spacing: 5) {
-                ZStack {
-                    SketchCardBackground(
-                        fill: isSelected ? palette.ink.opacity(0.10) : palette.card.opacity(0.45),
-                        border: isSelected ? palette.ink.opacity(0.75) : palette.ink.opacity(0.22),
-                        lineWidth: isSelected ? 1.8 : 1.2,
-                        seed: CGFloat(item.dayNumber % 17) * 0.7
-                    )
+            VStack(spacing: 2) {
+                GrugLottieView(
+                    .sunrise,
+                    loopMode: .loop,
+                    tintColor: palette.soft.opacity(0.65)
+                )
+                .frame(width: 24, height: 14)
+                .allowsHitTesting(false)
 
-                    if let drawing = item.drawing, !drawing.strokes.isEmpty {
-                        DoodlePreview(drawing: drawing, tintColor: palette.ink, padding: 5)
-                    } else if item.hasRead {
-                        GrugIcon(.sealFilled, size: 15, lineWidth: 1.4)
-                            .foregroundStyle(isSelected ? palette.seal : palette.soft.opacity(0.75))
-                    } else {
-                        Circle()
-                            .fill(palette.soft.opacity(0.35))
-                            .frame(width: 5, height: 5)
-                    }
-                }
-                .frame(width: 48, height: 48)
-
-                Text(item.isToday ? "今天" : DateLabels.compactDay(item.date))
-                    .font(GrugFont.micro.monospacedDigit())
-                    .foregroundStyle(isSelected ? palette.ink : palette.soft)
+                Text("明天\n日出\n再见\n小石")
+                    .font(GrugFont.micro)
+                    .lineSpacing(1.5)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(palette.soft.opacity(0.82))
             }
+            .frame(minWidth: 48, minHeight: 78)
             .contentShape(Rectangle())
         }
         .buttonStyle(.grugPress)
-        .accessibilityLabel(item.isToday ? "今天" : DateLabels.day(item.date))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityLabel("明天日出再见小石")
     }
 
-    // MARK: - 底排：再翻一句 / 全部往日 / 足迹
-
-    private var footrow: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                Button {
-                    flipOne()
-                } label: {
-                    HStack(spacing: 6) {
-                        GrugIcon(.shuffle, size: 15)
-                        Text("再翻一句")
-                            .font(GrugFont.label)
-                    }
-                    .foregroundStyle(palette.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(
-                        SketchCardBackground(
-                            fill: palette.card.opacity(0.60),
-                            border: palette.ink.opacity(0.24),
-                            lineWidth: 1.4,
-                            seed: 6.1
-                        )
-                        .padding(2)
-                    )
-                }
-                .buttonStyle(.grugPress)
-
-                Button {
-                    if isEditingNote { commitNote() }
-                    isDoodling = false
-                    showPastSheet = true
-                } label: {
-                    HStack(spacing: 6) {
-                        GrugIcon(.history, size: 15)
-                        Text("全部往日")
-                            .font(GrugFont.label)
-                    }
-                    .foregroundStyle(palette.ink)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(
-                        SketchCardBackground(
-                            fill: palette.card.opacity(0.60),
-                            border: palette.ink.opacity(0.24),
-                            lineWidth: 1.4,
-                            seed: 7.4
-                        )
-                        .padding(2)
-                    )
-                }
-                .buttonStyle(.grugPress)
-            }
-
-            Text("读过 \(model.readDays) 天 · 翻开 \(model.readVisits) 次")
-                .font(GrugFont.micro.monospacedDigit())
-                .foregroundStyle(palette.soft)
-                .frame(maxWidth: .infinity, alignment: .center)
-        }
-    }
-
-    // MARK: - 分享卡片内容（严格匹配当前展示石头，绝不泄漏今日随感与涂鸦）
+    // MARK: - 分享卡片内容
 
     private var shareContent: ShareCardContent {
-        let note: String
-        let drawing: PKDrawing
-        if let preview = model.preview {
-            if preview.kind == .past {
-                note = (pastRecord?.noteText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                drawing = activeDrawing
-            } else {
-                note = ""
-                drawing = PKDrawing()
-            }
-        } else {
-            note = (todayRecord?.noteText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            drawing = activeDrawing
+        let topImage: UIImage? = activePhotoFilenames.first.flatMap { filename in
+            JournalPhotoStore.loadImage(filename: filename, dayNumber: activeDayNumber)
         }
         return ShareCardContent(
             wisdomText: activeWisdom.text,
-            themeTitle: activeWisdom.theme.title,
-            dateLine: DateLabels.fullDay(activeDate),
-            noteText: note,
-            drawing: drawing
+            themeTitle: "",
+            dateLine: DateLabels.fullDay(selectedDate),
+            noteText: displayNote,
+            drawing: activeDrawing,
+            photoImage: topImage,
+            photoCount: activePhotoFilenames.count
         )
     }
 
-    // MARK: - 动作
+    // MARK: - 交互动作
+
+    private func openCalendarSheet() {
+        if isEditingNote { commitNote() }
+        isDoodling = false
+        showCalendarSheet = true
+    }
+
+    private func handleCalendarSheetDismissed() {
+        if pendingOpenReminder {
+            pendingOpenReminder = false
+            showReminderSheet = true
+        } else if pendingReplayWelcome {
+            pendingReplayWelcome = false
+            replayWelcome()
+        }
+    }
 
     private func openShareSheet() {
         if isEditingNote { commitNote() }
         isDoodling = false
         showShareSheet = true
+    }
+
+    private func replayWelcome() {
+        if reduceMotion {
+            preferences.hasFinishedFirstRun = false
+        } else {
+            withAnimation(.easeInOut(duration: 0.30)) {
+                preferences.hasFinishedFirstRun = false
+            }
+        }
     }
 
     private func copyActiveWisdom() {
@@ -1182,142 +1184,235 @@ struct TodayScreen: View {
         }
     }
 
-    private func triggerFavoriteSparkle() {
-        favoriteSparkleTrigger &+= 1
-        showFavoriteSparkle = true
-        favoriteSparkleTask?.cancel()
-        favoriteSparkleTask = Task { @MainActor in
+    private func triggerStageSparkle() {
+        stageSparkleTrigger &+= 1
+        showStageSparkle = true
+        stageSparkleTask?.cancel()
+        stageSparkleTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(980))
             guard !Task.isCancelled else { return }
-            showFavoriteSparkle = false
-        }
-    }
-
-    private func triggerDoodleSparkle() {
-        doodleSparkleTrigger &+= 1
-        showDoodleSparkle = true
-        doodleSparkleTask?.cancel()
-        doodleSparkleTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(980))
-            guard !Task.isCancelled else { return }
-            showDoodleSparkle = false
+            showStageSparkle = false
         }
     }
 
     private func cancelTransientTasks() {
-        bubbleTask?.cancel()
-        bubbleTask = nil
-        aliyiBounceTask?.cancel()
-        aliyiBounceTask = nil
         toastTask?.cancel()
         toastTask = nil
-        favoriteSparkleTask?.cancel()
-        favoriteSparkleTask = nil
-        doodleSparkleTask?.cancel()
-        doodleSparkleTask = nil
+        stageSparkleTask?.cancel()
+        stageSparkleTask = nil
+        photoImportTask?.cancel()
+        photoImportTask = nil
     }
 
-    private func toggleFavoriteOnActive() {
-        let wasFavorite = isFavoriteOnActive
+    // MARK: - 照片增删与排序
+
+    private func addPhotoDataList(_ dataList: [Data]) {
+        guard !dataList.isEmpty else { return }
+        if isEditingNote { commitNote() }
+        guard let record = ensureActiveRecord() else {
+            errorText = "没能存下照片，稍后再试。"
+            return
+        }
+
         let repo = WisdomRepository(context: modelContext, daily: daily)
-        if let preview = model.preview {
-            let id = preview.wisdomID
-            if model.savedWisdomIDs.contains(id) {
-                repo.removeFromShelf(wisdomID: id)
-            } else {
-                let caption = preview.kind == .past ? (pastRecord?.noteText ?? "") : ""
-                repo.addToShelf(wisdomID: id, caption: caption, savedOnDay: preview.day)
-            }
-        } else if let todayRecord {
-            if reduceMotion {
-                repo.toggleFavorite(record: todayRecord)
-            } else {
-                withAnimation(.snappy(duration: 0.2)) { repo.toggleFavorite(record: todayRecord) }
+        var addedCount = 0
+        for data in dataList {
+            if let filename = JournalPhotoStore.save(imageData: data, dayNumber: record.dayNumber) {
+                repo.addPhoto(filename: filename, to: record)
+                addedCount += 1
             }
         }
-        model.refresh(using: modelContext)
-        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
-        if !wasFavorite && isFavoriteOnActive {
-            triggerFavoriteSparkle()
+
+        guard addedCount > 0 else {
+            showToast("这张图片没读出来，换一张试试。", icon: .close, isError: true)
+            return
         }
+
+        repo.syncCalendarIndex()
+        let updatedFilenames = record.photoFilenames
+        let apply = {
+            isDoodling = false
+            activePhotoFilenames = updatedFilenames
+            stageMode = .photos
+        }
+        if reduceMotion {
+            apply()
+        } else {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                apply()
+            }
+        }
+
+        reloadHistoryStrip()
+        triggerStageSparkle()
         if preferences.hapticsEnabled {
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         }
     }
 
-    private func ensureDoodleTargetRecord() -> WisdomRecord? {
-        if let preview = model.preview {
-            return preview.kind == .past ? pastRecord : nil
-        }
-        if let todayRecord { return todayRecord }
+    private func removePhoto(filename: String) {
+        JournalPhotoStore.delete(filename: filename, dayNumber: activeDayNumber)
         let repo = WisdomRepository(context: modelContext, daily: daily)
-        let record = repo.openToday()
-        todayRecord = record
-        return record
+        if let record = activeRecord {
+            repo.removePhoto(filename: filename, from: record)
+            repo.syncCalendarIndex()
+            let updated = record.photoFilenames
+            let apply = {
+                activePhotoFilenames = updated
+                if updated.isEmpty && hasDoodle {
+                    stageMode = .doodle
+                }
+            }
+            if reduceMotion {
+                apply()
+            } else {
+                withAnimation(.easeInOut(duration: 0.20)) { apply() }
+            }
+        }
+        reloadHistoryStrip()
     }
 
-    /// 首次打开或跨午夜切回前台时刷新今日卡片，只在真正新打开或跨天时记一次阅读流水。
-    private func refreshTodayIfNeeded() {
-        let now = Date()
-        let currentDayNumber = daily.dayNumber(of: now)
-        guard todayRecord?.dayNumber != currentDayNumber else {
-            model.refresh(using: modelContext)
-            if recentStrip.isEmpty { reloadHistoryStrip() }
-            return
+    private func reorderPhotos(_ filenames: [String]) {
+        let repo = WisdomRepository(context: modelContext, daily: daily)
+        if let record = activeRecord {
+            repo.reorderPhotos(filenames, on: record)
         }
+        activePhotoFilenames = filenames
+    }
+
+    // MARK: - 日期切换与数据加载
+
+    private func bootstrapTodayIfNeeded() {
+        let now = Date()
+        let currentDay = daily.dayNumber(of: now)
+        if lastLoadedDayNumber == nil {
+            selectJournalDate(now, logIfToday: true, animated: false)
+            lastLoadedDayNumber = currentDay
+        } else if recentStrip.isEmpty {
+            reloadHistoryStrip()
+        }
+    }
+
+    private func handleForegroundRefresh() {
+        let now = Date()
+        let currentDay = daily.dayNumber(of: now)
+        if lastLoadedDayNumber != currentDay {
+            lastLoadedDayNumber = currentDay
+            selectJournalDate(now, logIfToday: true)
+        } else {
+            reloadHistoryStrip()
+        }
+    }
+
+    private func ensureActiveRecord() -> WisdomRecord? {
+        if let activeRecord, activeRecord.dayNumber == activeDayNumber {
+            return activeRecord
+        }
+        let repo = WisdomRepository(context: modelContext, daily: daily)
+        let created: WisdomRecord
+        if isViewingToday {
+            created = repo.openToday(now: Date())
+        } else {
+            created = repo.openPast(date: selectedDate)
+        }
+        activeRecord = created
+        return created
+    }
+
+    private func selectJournalDate(_ date: Date, logIfToday: Bool = false, animated: Bool = true) {
+        let calendar = daily.calendar
+        let normalized = calendar.startOfDay(for: date)
+        let todayStart = calendar.startOfDay(for: Date())
+        // 不允许选未来日期
+        let clamped = normalized > todayStart ? todayStart : normalized
+        let targetDayNumber = daily.dayNumber(of: clamped)
 
         if isEditingNote { commitNote() }
         if speaker.isSpeaking { speaker.stop() }
-        let repository = WisdomRepository(context: modelContext, daily: daily)
-        let record = repository.openToday(now: now)
-        todayRecord = record
-        pastRecord = nil
         isDoodling = false
-        noteDraft = record.noteText
-        activeDrawing = record.drawing ?? PKDrawing()
-        doodleRevision += 1
-        model.preview = nil
-        model.mood = .calm
-        repository.logReading(record: record, startedAt: now)
-        model.refresh(using: modelContext)
-        reloadHistoryStrip()
-        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
-    }
+        canUndoDoodle = false
 
-    private func syncActiveNoteAndDrawingFromStore() {
-        if let target = activeRecordForNote {
-            if !isEditingNote {
-                noteDraft = target.noteText
+        let repo = WisdomRepository(context: modelContext, daily: daily)
+        let fetchedRecord: WisdomRecord?
+        if targetDayNumber == todayDayNumber {
+            let todayRec = repo.openToday(now: Date())
+            if logIfToday {
+                repo.logReading(record: todayRec, startedAt: Date())
             }
-            if !isDoodling {
-                activeDrawing = target.drawing ?? PKDrawing()
-                doodleRevision += 1
+            fetchedRecord = todayRec
+        } else {
+            fetchedRecord = repo.record(forDay: targetDayNumber)
+        }
+
+        let nextDrawing = fetchedRecord?.drawing ?? PKDrawing()
+        let nextPhotos = fetchedRecord?.photoFilenames ?? []
+        let nextNote = fetchedRecord?.noteText ?? ""
+        let nextStageMode: StageMode = !nextPhotos.isEmpty ? .photos : .doodle
+
+        let update = {
+            selectedDate = clamped
+            activeRecord = fetchedRecord
+            activeDrawing = nextDrawing
+            doodleRevision &+= 1
+            activePhotoFilenames = nextPhotos
+            noteDraft = nextNote
+            stageMode = nextStageMode
+            errorText = nil
+        }
+
+        if !animated || reduceMotion {
+            update()
+        } else {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+                update()
             }
         }
+
+        if preferences.hapticsEnabled && animated {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+
+        repo.syncCalendarIndex()
+        reloadHistoryStrip()
     }
 
     private func reloadHistoryStrip() {
         let calendar = daily.calendar
         let todayStart = calendar.startOfDay(for: Date())
-        let cutoff = calendar.date(byAdding: .day, value: -14, to: todayStart) ?? todayStart
+        let cutoff = calendar.date(byAdding: .day, value: -31, to: todayStart) ?? todayStart
         let descriptor = FetchDescriptor<WisdomRecord>(
             predicate: #Predicate { $0.day >= cutoff }
         )
         let fetched = (try? modelContext.fetch(descriptor)) ?? []
         let byDay = Dictionary(uniqueKeysWithValues: fetched.map { ($0.dayNumber, $0) })
 
-        recentStrip = (-13...0).compactMap { offset in
+        var items: [CalendarStripDay] = (-29...0).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: todayStart) else { return nil }
             let dayNum = daily.dayNumber(of: date)
             let record = byDay[dayNum]
-            return HistoryStripDay(
-                dayNumber: dayNum,
-                date: date,
-                isToday: offset == 0,
-                hasRead: (record?.readCount ?? 0) > 0,
-                drawing: (record?.strokeCount ?? 0) > 0 ? record?.drawing : nil
-            )
+            return makeStripDay(dayNumber: dayNum, date: date, record: record)
         }
+
+        // 若从月历挑了 30 天以前的某天，也把该天插在条头，确保底部中央始终呈现当前日的大波浪分享框
+        if !items.contains(where: { $0.dayNumber == activeDayNumber }) {
+            let olderRecord = activeRecord ?? WisdomRepository(context: modelContext, daily: daily).record(forDay: activeDayNumber)
+            items.insert(makeStripDay(dayNumber: activeDayNumber, date: selectedDate, record: olderRecord), at: 0)
+        }
+
+        recentStrip = items
+    }
+
+    private func makeStripDay(dayNumber: Int, date: Date, record: WisdomRecord?) -> CalendarStripDay {
+        let hasNote = !(record?.noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let hasDoodle = (record?.strokeCount ?? 0) > 0
+        let hasPhotos = record?.hasPhotos ?? false
+        return CalendarStripDay(
+            dayNumber: dayNumber,
+            date: date,
+            hasNote: hasNote,
+            hasDoodle: hasDoodle,
+            hasPhotos: hasPhotos
+        )
     }
 
     /// 每次回前台，若每日提醒开着就把未来 14 天重排一次，不弹窗要权限。
@@ -1328,94 +1423,18 @@ struct TodayScreen: View {
         await reminderScheduler.reschedule(enabled: true, minutes: preferences.reminderMinutes)
     }
 
-    /// 「再翻一句」：随机看另一条作为临时预览，不动今天的副本。
-    private func flipOne() {
-        if isEditingNote { commitNote() }
-        if speaker.isSpeaking { speaker.stop() }
-        isDoodling = false
-        let currentID = activeWisdomID
-        let todayID = todayRecord?.wisdomID ?? daily.today().id
-        let pool = WisdomLibrary.all.filter { $0.id != currentID && $0.id != todayID }
-        guard let pick = pool.randomElement() else { return }
-        let update = {
-            pastRecord = nil
-            activeDrawing = PKDrawing()
-            doodleRevision += 1
-            model.preview = PreviewStone(
-                wisdomID: pick.id,
-                day: Date(),
-                dayNumber: nil,
-                kind: .flipped,
-                footnote: "随手翻到的另一块，不是今天的那一块。"
-            )
-            model.mood = .thinking
-        }
-        if reduceMotion {
-            update()
-        } else {
-            withAnimation(.easeInOut(duration: 0.18)) { update() }
-        }
-    }
-
-    /// 从底部历史条或「全部往日」里选了一天：原地无缝切换那一天的语录与画作。
-    private func showPast(date: Date) {
-        if isEditingNote { commitNote() }
-        if speaker.isSpeaking { speaker.stop() }
-        isDoodling = false
-        let repo = WisdomRepository(context: modelContext, daily: daily)
-        let record = repo.openPast(date: date)
-        repo.logReading(record: record)
-        if !repo.save() {
-            model.errorText = "没记下这一天，稍后再试。"
-        } else {
-            model.errorText = nil
-        }
-        model.refresh(using: modelContext)
-        reloadHistoryStrip()
-        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
-        let update = {
-            pastRecord = record
-            noteDraft = record.noteText
-            activeDrawing = record.drawing ?? PKDrawing()
-            doodleRevision += 1
-            model.preview = PreviewStone(
-                wisdomID: record.wisdomID,
-                day: record.day,
-                dayNumber: record.dayNumber,
-                kind: .past,
-                footnote: "这一天，原来是这样的一句话。"
-            )
-            model.mood = .calm
-        }
-        if reduceMotion {
-            update()
-        } else {
-            withAnimation(.easeInOut(duration: 0.18)) { update() }
-        }
-    }
-
-    private func goBackToToday() {
-        if isEditingNote { commitNote() }
-        if speaker.isSpeaking { speaker.stop() }
-        isDoodling = false
-        let update = {
-            pastRecord = nil
-            model.preview = nil
-            model.mood = .calm
-            noteDraft = todayRecord?.noteText ?? ""
-            activeDrawing = todayRecord?.drawing ?? PKDrawing()
-            doodleRevision += 1
-        }
-        if reduceMotion {
-            update()
-        } else {
-            withAnimation(.easeInOut(duration: 0.18)) { update() }
-        }
-        model.refresh(using: modelContext)
+    /// Grug 风格极简点分日期：`M.d`（如 `12.27`）。
+    private static func dotDate(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = Calendar.autoupdatingCurrent.timeZone
+        let parts = calendar.dateComponents([.month, .day], from: date)
+        let month = parts.month ?? 1
+        let day = parts.day ?? 1
+        return "\(month).\(day)"
     }
 }
 
-// MARK: - 轻提示状态与手绘竖椭圆形状
+// MARK: - 轻提示状态、手绘微笑弧线与底部日历条模型
 
 private struct GrugToastState: Equatable, Sendable {
     let id = UUID()
@@ -1424,87 +1443,32 @@ private struct GrugToastState: Equatable, Sendable {
     let isError: Bool
 }
 
-private struct SketchVerticalOvalShape: Shape, Sendable {
-    let seed: CGFloat
-
+/// 底部选中日大波浪框内的小手绘微笑弧线（复刻 Grug 截图细节）。
+private struct SketchSmileArcShape: Shape, Sendable {
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        guard rect.width > 6, rect.height > 6 else { return p }
-        let w = rect.width
-        let h = rect.height
-        let x = rect.minX
-        let y = rect.minY
-        let j1 = sin(seed) * 1.1
-        let j2 = cos(seed * 1.4) * 1.1
-
-        p.move(to: CGPoint(x: x + w * 0.50 + j1, y: y + 1.4))
-        p.addCurve(
-            to: CGPoint(x: x + w - 1.4, y: y + h * 0.50 + j2),
-            control1: CGPoint(x: x + w * 0.88, y: y + 0.8),
-            control2: CGPoint(x: x + w + 0.6, y: y + h * 0.24)
-        )
-        p.addCurve(
-            to: CGPoint(x: x + w * 0.49 - j1, y: y + h - 1.5),
-            control1: CGPoint(x: x + w - 0.6, y: y + h * 0.78),
-            control2: CGPoint(x: x + w * 0.84, y: y + h + 0.6)
-        )
-        p.addCurve(
-            to: CGPoint(x: x + 1.5, y: y + h * 0.49 - j2),
-            control1: CGPoint(x: x + w * 0.14, y: y + h - 0.6),
-            control2: CGPoint(x: x - 0.6, y: y + h * 0.76)
-        )
-        p.addCurve(
-            to: CGPoint(x: x + w * 0.52 + j1, y: y + 1.8),
-            control1: CGPoint(x: x + 0.7, y: y + h * 0.22),
-            control2: CGPoint(x: x + w * 0.16, y: y + 0.8)
+        guard rect.width > 4, rect.height > 2 else { return p }
+        p.move(to: CGPoint(x: rect.minX + 1.0, y: rect.minY + rect.height * 0.22))
+        p.addQuadCurve(
+            to: CGPoint(x: rect.maxX - 1.0, y: rect.minY + rect.height * 0.16),
+            control: CGPoint(x: rect.midX + 0.6, y: rect.maxY + 0.8)
         )
         return p
     }
 }
 
-// MARK: - 底部横向往日条的数据项
-
-private struct HistoryStripDay: Identifiable {
+private struct CalendarStripDay: Identifiable, Sendable {
     let dayNumber: Int
     let date: Date
-    let isToday: Bool
-    let hasRead: Bool
-    let drawing: PKDrawing?
+    let hasNote: Bool
+    let hasDoodle: Bool
+    let hasPhotos: Bool
 
     var id: Int { dayNumber }
+    var hasAnyContent: Bool { hasNote || hasDoodle || hasPhotos }
 }
 
-// MARK: - 临时预览的那块石头
-
-struct PreviewStone: Identifiable, Sendable {
-    enum Kind: Sendable {
-        case flipped
-        case past
-    }
-
-    let id = UUID()
-    let wisdomID: Int
-    let day: Date
-    let dayNumber: Int?
-    let kind: Kind
-    let footnote: String
-
-    var bannerText: String {
-        switch kind {
-        case .flipped: return "随手一翻"
-        case .past: return "往日 · \(DateLabels.day(day))"
-        }
-    }
-
-    var shortTag: String {
-        switch kind {
-        case .flipped: return "随手一翻"
-        case .past: return "往日"
-        }
-    }
-}
-
-// MARK: - 分类印记
+// MARK: - 兼容保留（供 StoneDetailView.swift 保持编译，主屏不再渲染任何分类标签）
 
 struct ThemeChip: View {
     let title: String
@@ -1523,137 +1487,6 @@ struct ThemeChip: View {
             .accessibilityLabel("分类：\(title)")
     }
 }
-
-// MARK: - 回看往日（最近 30 天）
-
-@MainActor
-struct PastDaysSheet: View {
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(PreferencesStore.self) private var preferences
-
-    @State private var recordsByDayNumber: [Int: WisdomRecord] = [:]
-    @State private var savedWisdomIDs: Set<Int> = []
-    @State private var daily = DailyWisdom(calendar: .autoupdatingCurrent)
-
-    private var palette: SurfacePalette {
-        SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
-    }
-
-    private var days: [(day: Date, dayNumber: Int, record: WisdomRecord?)] {
-        let calendar = daily.calendar
-        let today = calendar.startOfDay(for: Date())
-        return (1...30).compactMap { offset in
-            guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            let dayNum = daily.dayNumber(of: date)
-            return (date, dayNum, recordsByDayNumber[dayNum])
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(days, id: \.dayNumber) { item in
-                            pastRow(item.day, record: item.record)
-                        }
-                    }
-                    .padding(.horizontal, Metrics.pagePadding)
-                    .padding(.vertical, 16)
-                }
-            }
-            .navigationTitle("回看往日")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("关上") { dismiss() }
-                        .font(GrugFont.label)
-                        .foregroundStyle(palette.seal)
-                }
-            }
-        }
-        .task { loadRecords() }
-    }
-
-    private func pastRow(_ date: Date, record: WisdomRecord?) -> some View {
-        let wisdom = record?.wisdom ?? daily.wisdom(on: date)
-        let isFavorited = (record?.isFavorite == true) || savedWisdomIDs.contains(wisdom.id)
-        let hasDoodle = (record?.strokeCount ?? 0) > 0
-        let statusLabel = [
-            record != nil ? "已读" : nil,
-            hasDoodle ? "已涂鸦" : nil,
-            isFavorited ? "已收进石匣" : nil
-        ].compactMap { $0 }.joined(separator: "，")
-
-        return Button {
-            NotificationCenter.default.post(name: .pastDayChosen, object: date)
-            dismiss()
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(DateLabels.day(date))
-                        .font(GrugFont.label.monospacedDigit())
-                        .foregroundStyle(palette.soft)
-                    Spacer()
-                    if hasDoodle {
-                        GrugIcon(.pen, size: 13)
-                            .foregroundStyle(palette.soft)
-                            .accessibilityHidden(true)
-                    }
-                    if isFavorited {
-                        GrugIcon(.sealFilled, size: 13)
-                            .foregroundStyle(palette.seal)
-                            .accessibilityHidden(true)
-                    }
-                }
-                Text(wisdom.text)
-                    .grugText(.body)
-                    .foregroundStyle(palette.ink)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(
-                SketchCardBackground(
-                    fill: palette.card.opacity(0.72),
-                    border: palette.ink.opacity(0.22),
-                    lineWidth: 1.5,
-                    seed: 6.4
-                )
-                .padding(3)
-            )
-        }
-        .buttonStyle(.grugPress)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            statusLabel.isEmpty
-                ? "\(DateLabels.day(date))，\(wisdom.text)"
-                : "\(DateLabels.day(date))，\(statusLabel)，\(wisdom.text)"
-        )
-    }
-
-    private func loadRecords() {
-        let calendar = daily.calendar
-        let cutoff = calendar.date(byAdding: .day, value: -31, to: calendar.startOfDay(for: Date())) ?? Date()
-        let descriptor = FetchDescriptor<WisdomRecord>(
-            predicate: #Predicate { $0.day >= cutoff }
-        )
-        let fetched = (try? modelContext.fetch(descriptor)) ?? []
-        recordsByDayNumber = Dictionary(uniqueKeysWithValues: fetched.map { ($0.dayNumber, $0) })
-        savedWisdomIDs = TodayModel.shelfIDs(in: modelContext)
-    }
-}
-
-extension Notification.Name {
-    static let pastDayChosen = Notification.Name("xiaoshiji.pastDayChosen")
-}
-
-// MARK: - 预览
 
 #Preview {
     TodayScreen()

@@ -1,8 +1,8 @@
 //
 //  ShareCardSheet.swift
 //
-//  「分享卡片」弹窗——把当前的语录印成一张竖版小卡片，
-//  选一套纸（全部 10 套 ShareCardTheme 含晨黄/暖陶）、决定要不要带上涂鸦和随感，
+//  「分享卡片」弹窗——把当前的语录、手帐照片、手绘涂鸦与随感印成一张竖版小卡片，
+//  选一套纸（全部 11 套 ShareCardTheme 含薰衣草紫 / 晨黄 / 暖陶）、决定要不要带上照片、涂鸦和随感，
 //  用全手绘 GrugToggle、GrugLottieView(.loading)、GrugToastBanner 与 GrugFont 分享或存进相册。
 //
 
@@ -67,6 +67,7 @@ struct ShareCardSheet: View {
 
     @State private var theme: ShareCardTheme = .cream
     @State private var didInitTheme = false
+    @State private var showsPhoto: Bool
     @State private var showsDoodle: Bool
     @State private var showsNote: Bool
     @State private var rendered: UIImage?
@@ -78,6 +79,7 @@ struct ShareCardSheet: View {
     init(content: ShareCardContent, onClose: @escaping () -> Void) {
         self.content = content
         self.onClose = onClose
+        self._showsPhoto = State(initialValue: content.photoImage != nil)
         self._showsDoodle = State(initialValue: !content.drawing.strokes.isEmpty)
         self._showsNote = State(initialValue: !content.noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
@@ -125,6 +127,7 @@ struct ShareCardSheet: View {
             refreshRender()
         }
         .onChange(of: theme) { _, _ in refreshRender() }
+        .onChange(of: showsPhoto) { _, _ in refreshRender() }
         .onChange(of: showsDoodle) { _, _ in refreshRender() }
         .onChange(of: showsNote) { _, _ in refreshRender() }
         .onDisappear {
@@ -174,7 +177,8 @@ struct ShareCardSheet: View {
                 content: content,
                 theme: theme,
                 showsDoodle: showsDoodle,
-                showsNote: showsNote
+                showsNote: showsNote,
+                showsPhoto: showsPhoto
             )
             .scaleEffect(scale)
             .frame(width: previewWidth, height: previewHeight)
@@ -189,7 +193,7 @@ struct ShareCardSheet: View {
         )
     }
 
-    // MARK: 纸张主题（全部 10 套，含晨黄与暖陶）
+    // MARK: 纸张主题（全部 11 套，含薰衣草紫 / 晨黄 / 暖陶）
 
     private var themeRow: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -272,13 +276,24 @@ struct ShareCardSheet: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    // MARK: 是否附带涂鸦 / 随感（全手绘 GrugToggle）
+    // MARK: 是否附带照片 / 涂鸦 / 随感（全手绘 GrugToggle）
 
     private var toggles: some View {
         VStack(spacing: 10) {
+            if content.photoImage != nil {
+                toggleRow(
+                    title: "显示照片",
+                    detail: content.photoCount > 1
+                        ? "把今天贴的 \(content.photoCount) 张照片（主图拍立得）印上去。"
+                        : "把今天贴的照片用拍立得和胶带印上去。",
+                    enabled: true,
+                    isOn: $showsPhoto,
+                    icon: .photo
+                )
+            }
             toggleRow(
                 title: "带上涂鸦",
-                detail: content.drawing.strokes.isEmpty ? "这一块还没涂过，画了才有。" : "把随手画的笔迹印上去。",
+                detail: content.drawing.strokes.isEmpty ? "这一页还没涂过，画了才有。" : "把随手画的笔迹印上去。",
                 enabled: !content.drawing.strokes.isEmpty,
                 isOn: $showsDoodle,
                 icon: .pen
@@ -410,7 +425,8 @@ struct ShareCardSheet: View {
             content: content,
             theme: theme,
             showsDoodle: showsDoodle,
-            showsNote: showsNote
+            showsNote: showsNote,
+            showsPhoto: showsPhoto
         )
     }
 

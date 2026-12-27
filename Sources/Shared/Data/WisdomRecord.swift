@@ -53,6 +53,9 @@ public final class WisdomRecord {
     /// 涂鸦里有多少笔画（用来显示「你画了 7 笔」这种小标记；不解码也能读）。
     public var strokeCount: Int
 
+    /// 这一天贴在手帐里的照片文件名列表（底层可选存储，确保 v1 数据库在 iOS 17 走 SwiftData 自动轻量迁移时不因旧行 NULL 崩溃）。
+    public var photoFilenamesStorage: [String]? = nil
+
     public init(
         wisdomID: Int,
         dayNumber: Int,
@@ -63,7 +66,8 @@ public final class WisdomRecord {
         readCount: Int = 1,
         noteText: String = "",
         doodleData: Data? = nil,
-        strokeCount: Int = 0
+        strokeCount: Int = 0,
+        photoFilenames: [String] = []
     ) {
         self.wisdomID = wisdomID
         self.dayNumber = dayNumber
@@ -76,6 +80,7 @@ public final class WisdomRecord {
         self.doodleData = doodleData
         self.doodleUpdatedAt = doodleData == nil ? nil : lastSeenAt
         self.strokeCount = strokeCount
+        self.photoFilenamesStorage = photoFilenames.isEmpty ? nil : photoFilenames
     }
 }
 
@@ -93,10 +98,22 @@ public extension WisdomRecord {
         wisdom?.text ?? Wisdom.placeholder.text
     }
 
-    /// 是否留下了自己的东西（笔记或涂鸦）。
+    /// 这一天贴在手帐里的照片文件名列表（有序；照片本体存于磁盘 Application Support/JournalPhotos/day-<dayNumber>/）。
+    /// 对外保持非可选 `[String]` 读写接口，底层经可选 `photoFilenamesStorage` 落库以保障 iOS 17 轻量迁移安全。
+    var photoFilenames: [String] {
+        get { photoFilenamesStorage ?? [] }
+        set { photoFilenamesStorage = newValue.isEmpty ? nil : newValue }
+    }
+
+    /// 是否贴了至少一张照片。
+    var hasPhotos: Bool {
+        !photoFilenames.isEmpty
+    }
+
+    /// 是否留下了自己的东西（笔记、涂鸦或照片）。
     /// 用 strokeCount 判断涂鸦，避免触发 @Attribute(.externalStorage) 从磁盘加载二进制数据。
     var hasPersonalTouch: Bool {
-        !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || strokeCount > 0
+        !noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || strokeCount > 0 || !photoFilenames.isEmpty
     }
 }
 

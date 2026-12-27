@@ -61,6 +61,10 @@
 		BFE531C887E0A20FC9AF3274 /* WisdomRepository.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 0535C2679A17F26F116D0D82 /* WisdomRepository.swift */; };
 		C317EC4E47C390B42F5C2A17 /* Theme.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = DB04E09E0E64C87EED13214C /* Theme.swift */; };
 		C8BD0BB6BCF3DC6212BE4383 /* XiaoShiJiWidget.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 2AF82BE4318B1C93B5DBBC89 /* XiaoShiJiWidget.swift */; };
+		C9D0E1F2A3B4C5D6E7F8A911 /* GrugCalendarSheet.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = C9D0E1F2A3B4C5D6E7F8A901 /* GrugCalendarSheet.swift */; };
+		C9D0E1F2A3B4C5D6E7F8A912 /* JournalPhotoStore.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = C9D0E1F2A3B4C5D6E7F8A902 /* JournalPhotoStore.swift */; };
+		C9D0E1F2A3B4C5D6E7F8A913 /* PhotoStackView.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = C9D0E1F2A3B4C5D6E7F8A903 /* PhotoStackView.swift */; };
+		C9D0E1F2A3B4C5D6E7F8A914 /* XiaoShiJiCalendarWidget.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = C9D0E1F2A3B4C5D6E7F8A904 /* XiaoShiJiCalendarWidget.swift */; };
 		D943D800ADF4BC61D66DC099 /* XiaoShiJiWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FF0A5B22191CF2E1B3C39C3A /* XiaoShiJiWidget.appex */; settings = { ATTRIBUTES = ( RemoveHeadersOnCopy, ); }; };
 		DC905A27E74D0139ED119428 /* DoodlePad.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 879D0D23F7D2113121680D57 /* DoodlePad.swift */; };
 		F546A9CA9A3BEAC614ACCEB0 /* ReminderScheduler.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = DABB7E285A98772AC5167118 /* ReminderScheduler.swift */; };
@@ -139,6 +143,10 @@
 		BD4C6B7DD58EEA3AC8814C5D /* StoneShelfItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoneShelfItem.swift; sourceTree = "<group>"; };
 		C3050F86AC2FA6F9C000B40A /* Aliyi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Aliyi.swift; sourceTree = "<group>"; };
 		C3EF29A228D37362B6A23575 /* DailyWisdom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWisdom.swift; sourceTree = "<group>"; };
+		C9D0E1F2A3B4C5D6E7F8A901 /* GrugCalendarSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrugCalendarSheet.swift; sourceTree = "<group>"; };
+		C9D0E1F2A3B4C5D6E7F8A902 /* JournalPhotoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalPhotoStore.swift; sourceTree = "<group>"; };
+		C9D0E1F2A3B4C5D6E7F8A903 /* PhotoStackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoStackView.swift; sourceTree = "<group>"; };
+		C9D0E1F2A3B4C5D6E7F8A904 /* XiaoShiJiCalendarWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaoShiJiCalendarWidget.swift; sourceTree = "<group>"; };
 		DABB7E285A98772AC5167118 /* ReminderScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderScheduler.swift; sourceTree = "<group>"; };
 		DB04E09E0E64C87EED13214C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		EDE2E4C3827C1D525A39E0A5 /* WisdomLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WisdomLibrary.swift; sourceTree = "<group>"; };
@@ -217,10 +225,13 @@
 				079EBC1371F239E33C27C2BC /* DoodleCanvas.swift */,
 				EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */,
 				879D0D23F7D2113121680D57 /* DoodlePad.swift */,
+				C9D0E1F2A3B4C5D6E7F8A901 /* GrugCalendarSheet.swift */,
 				B8C9D0E1F2A3B4C5D6E7F802 /* GrugControls.swift */,
 				B8C9D0E1F2A3B4C5D6E7F803 /* GrugStatusBar.swift */,
 				B8C9D0E1F2A3B4C5D6E7F804 /* GrugWelcomeView.swift */,
+				C9D0E1F2A3B4C5D6E7F8A902 /* JournalPhotoStore.swift */,
 				B8C9D0E1F2A3B4C5D6E7F805 /* LottieAnimationView.swift */,
+				C9D0E1F2A3B4C5D6E7F8A903 /* PhotoStackView.swift */,
 				DABB7E285A98772AC5167118 /* ReminderScheduler.swift */,
 				4EA91FF844F343F61CD7EF08 /* ReminderSettingsSheet.swift */,
 				8B106E7EEF250D5A4615C69B /* RootView.swift */,
@@ -237,6 +248,7 @@
 		847961A1DE6B10D80F26A33C /* XiaoShiJiWidget */ = {
 			isa = PBXGroup;
 			children = (
+				C9D0E1F2A3B4C5D6E7F8A904 /* XiaoShiJiCalendarWidget.swift */,
 				2AF82BE4318B1C93B5DBBC89 /* XiaoShiJiWidget.swift */,
 				02AAD967828C0B1A15DAAD42 /* XiaoShiJiWidgetBundle.swift */,
 				B8C9D0E1F2A3B4C5D6E7F806 /* XiaoShiJiWidgetIntent.swift */,
@@ -442,10 +454,13 @@
 				79FB90D073F3550712BA0492 /* DoodleCanvas.swift in Sources-app */,
 				FAC392C2671EF4C754A67FE4 /* DoodleInk.swift in Sources-app */,
 				DC905A27E74D0139ED119428 /* DoodlePad.swift in Sources-app */,
+				C9D0E1F2A3B4C5D6E7F8A911 /* GrugCalendarSheet.swift in Sources-app */,
 				B8C9D0E1F2A3B4C5D6E7F823 /* GrugControls.swift in Sources-app */,
 				B8C9D0E1F2A3B4C5D6E7F824 /* GrugStatusBar.swift in Sources-app */,
 				B8C9D0E1F2A3B4C5D6E7F825 /* GrugWelcomeView.swift in Sources-app */,
+				C9D0E1F2A3B4C5D6E7F8A912 /* JournalPhotoStore.swift in Sources-app */,
 				B8C9D0E1F2A3B4C5D6E7F826 /* LottieAnimationView.swift in Sources-app */,
+				C9D0E1F2A3B4C5D6E7F8A913 /* PhotoStackView.swift in Sources-app */,
 				F546A9CA9A3BEAC614ACCEB0 /* ReminderScheduler.swift in Sources-app */,
 				40C03E8CB5D2A0DF730DC3E4 /* ReminderSettingsSheet.swift in Sources-app */,
 				2ED7782F5725B25CF3854B86 /* RootView.swift in Sources-app */,
@@ -471,6 +486,7 @@
 				B8C9D0E1F2A3B4C5D6E7F822 /* GrugFont.swift in Sources-widget */,
 				A7B8C9D0E1F2A3B4C5D6E703 /* GrugIcons.swift in Sources-widget */,
 				C317EC4E47C390B42F5C2A17 /* Theme.swift in Sources-widget */,
+				C9D0E1F2A3B4C5D6E7F8A914 /* XiaoShiJiCalendarWidget.swift in Sources-widget */,
 				C8BD0BB6BCF3DC6212BE4383 /* XiaoShiJiWidget.swift in Sources-widget */,
 				39AC2C978EB77F885B0CD1DA /* XiaoShiJiWidgetBundle.swift in Sources-widget */,
 				B8C9D0E1F2A3B4C5D6E7F827 /* XiaoShiJiWidgetIntent.swift in Sources-widget */,

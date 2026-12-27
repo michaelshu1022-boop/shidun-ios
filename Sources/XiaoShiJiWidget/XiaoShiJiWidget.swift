@@ -2,16 +2,16 @@
 //  XiaoShiJiWidget.swift
 //  小石记 · XiaoShiJiWidget
 //
-//  桌面与锁屏小组件（Grug 风格深度复刻，覆盖全 6 种尺寸）：
-//    - 桌面小号（.systemSmall）：纯纸面 + 轻纸粒 + 极简日期 + 左对齐大号手写语录 + 短手绘下划线
-//    - 桌面中号（.systemMedium）：左 66% 手写语录 + 右 34% 当日单色涂鸦缩略图 / 手绘阿砾
-//    - 桌面大号（.systemLarge）：招牌晨黄/纯色大留白涂鸦舞台 + 下半屏大字手写语录与落款
-//    - 锁屏矩形（.accessoryRectangular）：透明底 + 手绘太阳与日期 + 高可读手写中文语录
-//    - 锁屏圆形（.accessoryCircular）：AccessoryWidgetBackground 内居中迷你阿砾 + 2 字分类
+//  桌面与锁屏「今日小石」小组件（Grug 极简呼吸感风格，覆盖全 6 种尺寸）：
+//    - 桌面小号（.systemSmall）：纯色纸面 + 轻纸粒 + 左对齐大字手写语录 + 左下角极简落款 `小石记 · M.d`
+//    - 桌面中号（.systemMedium）：左 64% 大字手写语录 + 右 36% 当日单色涂鸦 / 手绘叠石 + 左下角 `小石记 · M.d`
+//    - 桌面大号（.systemLarge）：上半屏留白单色涂鸦舞台（无涂鸦时为手绘叠石与太阳）+ 下半屏大字手写语录与 `小石记 · M.d`
+//    - 锁屏矩形（.accessoryRectangular）：透明底 + 手绘太阳与 `小石记 · M.d` + 高可读手写语录
+//    - 锁屏圆形（.accessoryCircular）：AccessoryWidgetBackground 内迷你手绘叠石 + 当日日期号（如 `27`）
 //    - 锁屏内联（.accessoryInline）：时间上方单行日出符号 + 今日语录精简预览
 //
-//  采用 AppIntentConfiguration 支持逐个小组件独立换纸色与开关涂鸦；
-//  严守 Widget Extension 约束：只依赖 WidgetKit / SwiftUI / UIKit / AppIntents 与 Sources/Shared，
+//  采用 AppIntentConfiguration 支持逐个小组件独立换纸色（10 套含薰衣草紫）与开关涂鸦；
+//  只依赖 WidgetKit / SwiftUI / UIKit / AppIntents 与 Sources/Shared，
 //  直接读取 App Group 轻量涂鸦缓存 PNG，内存占用极低。
 //
 
@@ -26,16 +26,23 @@ struct WisdomEntry: TimelineEntry, Sendable {
     let date: Date
     let dayNumber: Int
     let text: String
-    let themeTitle: String
     let dayLabel: String
     let compactDateLabel: String
     let surface: PaperSurface
     let doodlePath: String?
     let showsDoodle: Bool
 
-    /// Grug 风格极简点分日期（如 `5.11` / `12.27`），用于大号组件左下角手写落款。
+    /// Grug 风格极简点分日期（如 `5.11` / `12.27`），用于左下角手写落款 `小石记 · M.d`。
     var dotDateLabel: String {
         compactDateLabel.replacingOccurrences(of: "/", with: ".")
+    }
+
+    /// 当日公历日期号（如 `"27"`），用于锁屏圆形小组件。
+    var dayOfMonthLabel: String {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = Calendar.autoupdatingCurrent.timeZone
+        let day = gregorian.component(.day, from: date)
+        return "\(day)"
     }
 }
 
@@ -46,15 +53,15 @@ struct WisdomProvider: AppIntentTimelineProvider {
     typealias Intent = XiaoShiJiWidgetIntent
 
     func placeholder(in context: Context) -> WisdomEntry {
+        let now = Date()
         let first = WisdomLibrary.all.first ?? .placeholder
         return WisdomEntry(
-            date: Date(),
+            date: now,
             dayNumber: 0,
             text: first.text,
-            themeTitle: first.theme.title,
-            dayLabel: "今天",
-            compactDateLabel: "今天",
-            surface: .sunlit,
+            dayLabel: DateLabels.day(now),
+            compactDateLabel: DateLabels.compactDay(now),
+            surface: .lavender,
             doodlePath: nil,
             showsDoodle: true
         )
@@ -76,7 +83,6 @@ struct WisdomProvider: AppIntentTimelineProvider {
                 date: item.date,
                 dayNumber: dayNum,
                 text: item.wisdom.text,
-                themeTitle: item.wisdom.theme.title,
                 dayLabel: DateLabels.day(item.date),
                 compactDateLabel: DateLabels.compactDay(item.date),
                 surface: resolvedSurface,
@@ -99,7 +105,6 @@ struct WisdomProvider: AppIntentTimelineProvider {
             date: date,
             dayNumber: dayNum,
             text: wisdom.text,
-            themeTitle: wisdom.theme.title,
             dayLabel: DateLabels.day(date),
             compactDateLabel: DateLabels.compactDay(date),
             surface: resolvedSurface,
@@ -122,10 +127,13 @@ struct WisdomProvider: AppIntentTimelineProvider {
     }
 }
 
-// MARK: - 小组件手绘插画（自包含，一笔单色线条）
+// MARK: - 小组件极简手绘叠石（无五官、自然三石叠放 + 细腻排线阴影）
 
-/// 小组件专用手绘阿砾：圆润不规则鹅卵石轮廓 + 双豆眼 + 轻笑。
-struct WidgetAliyi: View {
+/// 兼容旧引用的类型别名。
+typealias WidgetAliyi = WidgetStone
+
+/// 小组件专用手绘叠石：三块大小错落的天然河卵石稳稳叠放，辅以细腻钢笔排线阴影，纯粹一纸一墨。
+struct WidgetStone: View {
 
     var lineColor: Color
     var bodyColor: Color
@@ -135,63 +143,151 @@ struct WidgetAliyi: View {
         Canvas { context, canvasSize in
             let w = canvasSize.width
             let h = canvasSize.height
-            let lw = max(1.4, w * 0.052)
+            let lw = max(1.25, w * 0.042)
+            let hatchWidth = max(0.75, lw * 0.48)
+            let strokeStyle = StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round)
+            let hatchStyle = StrokeStyle(lineWidth: hatchWidth, lineCap: .round)
+            let isCompact = w < 36
 
-            var bodyPath = Path()
-            bodyPath.move(to: CGPoint(x: w * 0.14, y: h * 0.60))
-            bodyPath.addCurve(
-                to: CGPoint(x: w * 0.50, y: h * 0.12),
-                control1: CGPoint(x: w * 0.11, y: h * 0.29),
-                control2: CGPoint(x: w * 0.26, y: h * 0.13)
+            // 1. 底层大石（宽厚稳重，微微左倾）
+            var bottomStone = Path()
+            bottomStone.move(to: CGPoint(x: w * 0.11, y: h * 0.74))
+            bottomStone.addCurve(
+                to: CGPoint(x: w * 0.48, y: h * 0.54),
+                control1: CGPoint(x: w * 0.09, y: h * 0.59),
+                control2: CGPoint(x: w * 0.25, y: h * 0.53)
             )
-            bodyPath.addCurve(
-                to: CGPoint(x: w * 0.88, y: h * 0.52),
-                control1: CGPoint(x: w * 0.75, y: h * 0.10),
-                control2: CGPoint(x: w * 0.90, y: h * 0.28)
+            bottomStone.addCurve(
+                to: CGPoint(x: w * 0.90, y: h * 0.71),
+                control1: CGPoint(x: w * 0.72, y: h * 0.54),
+                control2: CGPoint(x: w * 0.91, y: h * 0.60)
             )
-            bodyPath.addCurve(
-                to: CGPoint(x: w * 0.50, y: h * 0.90),
-                control1: CGPoint(x: w * 0.86, y: h * 0.78),
-                control2: CGPoint(x: w * 0.72, y: h * 0.90)
+            bottomStone.addCurve(
+                to: CGPoint(x: w * 0.51, y: h * 0.89),
+                control1: CGPoint(x: w * 0.89, y: h * 0.85),
+                control2: CGPoint(x: w * 0.73, y: h * 0.90)
             )
-            bodyPath.addCurve(
-                to: CGPoint(x: w * 0.14, y: h * 0.60),
-                control1: CGPoint(x: w * 0.28, y: h * 0.90),
-                control2: CGPoint(x: w * 0.16, y: h * 0.82)
+            bottomStone.addCurve(
+                to: CGPoint(x: w * 0.11, y: h * 0.74),
+                control1: CGPoint(x: w * 0.28, y: h * 0.89),
+                control2: CGPoint(x: w * 0.13, y: h * 0.84)
             )
-            bodyPath.closeSubpath()
+            bottomStone.closeSubpath()
 
-            context.fill(bodyPath, with: .color(bodyColor))
-            context.stroke(
-                bodyPath,
-                with: .color(lineColor),
-                style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round)
-            )
+            context.fill(bottomStone, with: .color(bodyColor))
+            context.stroke(bottomStone, with: .color(lineColor), style: strokeStyle)
 
-            let eyeSize = max(2.0, w * 0.088)
-            for x in [w * 0.38, w * 0.62] {
-                let eye = CGRect(x: x - eyeSize / 2, y: h * 0.45, width: eyeSize, height: eyeSize)
-                context.fill(Path(ellipseIn: eye), with: .color(lineColor))
+            // 底层大石右下弧面排线阴影
+            var bottomHatch = Path()
+            let bottomHatchSegments: [(CGPoint, CGPoint)] = isCompact
+                ? [
+                    (CGPoint(x: w * 0.62, y: h * 0.82), CGPoint(x: w * 0.72, y: h * 0.71)),
+                    (CGPoint(x: w * 0.72, y: h * 0.81), CGPoint(x: w * 0.81, y: h * 0.70))
+                ]
+                : [
+                    (CGPoint(x: w * 0.54, y: h * 0.84), CGPoint(x: w * 0.63, y: h * 0.74)),
+                    (CGPoint(x: w * 0.62, y: h * 0.84), CGPoint(x: w * 0.72, y: h * 0.71)),
+                    (CGPoint(x: w * 0.70, y: h * 0.82), CGPoint(x: w * 0.80, y: h * 0.69)),
+                    (CGPoint(x: w * 0.78, y: h * 0.79), CGPoint(x: w * 0.84, y: h * 0.71))
+                ]
+            for (start, end) in bottomHatchSegments {
+                bottomHatch.move(to: start)
+                bottomHatch.addLine(to: end)
+            }
+            context.stroke(bottomHatch, with: .color(lineColor.opacity(0.45)), style: hatchStyle)
+
+            // 2. 中层叠石（稍扁圆润，微微右偏平衡）
+            var middleStone = Path()
+            middleStone.move(to: CGPoint(x: w * 0.22, y: h * 0.45))
+            middleStone.addCurve(
+                to: CGPoint(x: w * 0.53, y: h * 0.30),
+                control1: CGPoint(x: w * 0.21, y: h * 0.34),
+                control2: CGPoint(x: w * 0.35, y: h * 0.29)
+            )
+            middleStone.addCurve(
+                to: CGPoint(x: w * 0.80, y: h * 0.43),
+                control1: CGPoint(x: w * 0.70, y: h * 0.31),
+                control2: CGPoint(x: w * 0.81, y: h * 0.36)
+            )
+            middleStone.addCurve(
+                to: CGPoint(x: w * 0.50, y: h * 0.54),
+                control1: CGPoint(x: w * 0.79, y: h * 0.51),
+                control2: CGPoint(x: w * 0.66, y: h * 0.55)
+            )
+            middleStone.addCurve(
+                to: CGPoint(x: w * 0.22, y: h * 0.45),
+                control1: CGPoint(x: w * 0.34, y: h * 0.54),
+                control2: CGPoint(x: w * 0.23, y: h * 0.51)
+            )
+            middleStone.closeSubpath()
+
+            context.fill(middleStone, with: .color(bodyColor))
+            context.stroke(middleStone, with: .color(lineColor), style: strokeStyle)
+
+            if !isCompact {
+                var midHatch = Path()
+                let midSegments: [(CGPoint, CGPoint)] = [
+                    (CGPoint(x: w * 0.59, y: h * 0.50), CGPoint(x: w * 0.66, y: h * 0.41)),
+                    (CGPoint(x: w * 0.66, y: h * 0.49), CGPoint(x: w * 0.73, y: h * 0.41)),
+                    (CGPoint(x: w * 0.72, y: h * 0.46), CGPoint(x: w * 0.76, y: h * 0.41))
+                ]
+                for (start, end) in midSegments {
+                    midHatch.move(to: start)
+                    midHatch.addLine(to: end)
+                }
+                context.stroke(midHatch, with: .color(lineColor.opacity(0.42)), style: hatchStyle)
             }
 
-            var mouth = Path()
-            mouth.move(to: CGPoint(x: w * 0.42, y: h * 0.64))
-            mouth.addQuadCurve(
-                to: CGPoint(x: w * 0.58, y: h * 0.64),
-                control: CGPoint(x: w * 0.50, y: h * 0.73)
+            // 3. 顶层小鹅卵石（小巧轻盈，略向左微倾形成自然平衡）
+            var topStone = Path()
+            topStone.move(to: CGPoint(x: w * 0.35, y: h * 0.22))
+            topStone.addCurve(
+                to: CGPoint(x: w * 0.51, y: h * 0.11),
+                control1: CGPoint(x: w * 0.35, y: h * 0.14),
+                control2: CGPoint(x: w * 0.42, y: h * 0.10)
             )
-            context.stroke(
-                mouth,
-                with: .color(lineColor),
-                style: StrokeStyle(lineWidth: max(1.2, lw * 0.85), lineCap: .round)
+            topStone.addCurve(
+                to: CGPoint(x: w * 0.66, y: h * 0.21),
+                control1: CGPoint(x: w * 0.60, y: h * 0.11),
+                control2: CGPoint(x: w * 0.67, y: h * 0.15)
             )
+            topStone.addCurve(
+                to: CGPoint(x: w * 0.50, y: h * 0.30),
+                control1: CGPoint(x: w * 0.65, y: h * 0.28),
+                control2: CGPoint(x: w * 0.58, y: h * 0.30)
+            )
+            topStone.addCurve(
+                to: CGPoint(x: w * 0.35, y: h * 0.22),
+                control1: CGPoint(x: w * 0.42, y: h * 0.30),
+                control2: CGPoint(x: w * 0.35, y: h * 0.27)
+            )
+            topStone.closeSubpath()
+
+            context.fill(topStone, with: .color(bodyColor))
+            context.stroke(topStone, with: .color(lineColor), style: strokeStyle)
+
+            if !isCompact {
+                var topHatch = Path()
+                topHatch.move(to: CGPoint(x: w * 0.55, y: h * 0.26))
+                topHatch.addLine(to: CGPoint(x: w * 0.61, y: h * 0.19))
+                context.stroke(topHatch, with: .color(lineColor.opacity(0.40)), style: hatchStyle)
+
+                // 地面微细托底影线
+                var groundShadow = Path()
+                groundShadow.move(to: CGPoint(x: w * 0.22, y: h * 0.94))
+                groundShadow.addQuadCurve(
+                    to: CGPoint(x: w * 0.80, y: h * 0.93),
+                    control: CGPoint(x: w * 0.51, y: h * 0.96)
+                )
+                context.stroke(groundShadow, with: .color(lineColor.opacity(0.26)), style: hatchStyle)
+            }
         }
-        .frame(width: size, height: size * 0.86)
+        .frame(width: size, height: size * 0.92)
         .accessibilityHidden(true)
     }
 }
 
-/// 大号组件无涂鸦时的手绘插画舞台：大号阿砾 + 手绘太阳线描 + 微弯地平线（纯粹一纸一墨）。
+/// 大号组件无涂鸦时的手绘留白舞台：天然叠石 + 手绘太阳线描 + 微弯地平线（纯粹一纸一墨）。
 private struct WidgetLargeEmptyStage: View {
 
     var ink: Color
@@ -204,44 +300,44 @@ private struct WidgetLargeEmptyStage: View {
                 let h = size.height
 
                 var ground = Path()
-                ground.move(to: CGPoint(x: w * 0.14, y: h * 0.84))
+                ground.move(to: CGPoint(x: w * 0.14, y: h * 0.85))
                 ground.addCurve(
-                    to: CGPoint(x: w * 0.86, y: h * 0.82),
-                    control1: CGPoint(x: w * 0.36, y: h * 0.79),
-                    control2: CGPoint(x: w * 0.66, y: h * 0.86)
+                    to: CGPoint(x: w * 0.86, y: h * 0.83),
+                    control1: CGPoint(x: w * 0.36, y: h * 0.80),
+                    control2: CGPoint(x: w * 0.66, y: h * 0.87)
                 )
                 context.stroke(
                     ground,
-                    with: .color(ink.opacity(0.32)),
-                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                    with: .color(ink.opacity(0.30)),
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
                 )
 
-                let pebble1 = CGRect(x: w * 0.20, y: h * 0.75, width: 8, height: 5.5)
-                let pebble2 = CGRect(x: w * 0.74, y: h * 0.76, width: 6, height: 4.5)
+                let pebble1 = CGRect(x: w * 0.19, y: h * 0.77, width: 8, height: 5)
+                let pebble2 = CGRect(x: w * 0.75, y: h * 0.77, width: 6, height: 4.5)
                 context.stroke(
                     Path(ellipseIn: pebble1),
-                    with: .color(ink.opacity(0.36)),
-                    style: StrokeStyle(lineWidth: 1.3, lineCap: .round)
+                    with: .color(ink.opacity(0.34)),
+                    style: StrokeStyle(lineWidth: 1.25, lineCap: .round)
                 )
                 context.stroke(
                     Path(ellipseIn: pebble2),
-                    with: .color(ink.opacity(0.30)),
-                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round)
+                    with: .color(ink.opacity(0.28)),
+                    style: StrokeStyle(lineWidth: 1.15, lineCap: .round)
                 )
             }
             .allowsHitTesting(false)
 
-            HStack(alignment: .bottom, spacing: 18) {
-                WidgetAliyi(
+            HStack(alignment: .bottom, spacing: 20) {
+                WidgetStone(
                     lineColor: ink,
                     bodyColor: ink.opacity(0.08),
-                    size: 92
+                    size: 94
                 )
                 .padding(.bottom, 6)
 
                 VStack(spacing: 6) {
-                    GrugIcon(.sun, size: 42, lineWidth: 2.0)
-                        .foregroundStyle(ink.opacity(0.86))
+                    GrugIcon(.sun, size: 38, lineWidth: 1.8)
+                        .foregroundStyle(ink.opacity(0.80))
                     Spacer(minLength: 0)
                 }
                 .frame(height: 92)
@@ -284,7 +380,7 @@ struct XiaoShiJiWidgetEntryView: View {
         }
         .widgetURL(URL(string: "xiaoshiji://today"))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("小石记，\(entry.dayLabel)，\(entry.themeTitle)：\(entry.text)")
+        .accessibilityLabel("小石记，\(entry.dayLabel)：\(entry.text)")
     }
 
     // MARK: 1. 桌面小号（.systemSmall）
@@ -292,22 +388,9 @@ struct XiaoShiJiWidgetEntryView: View {
     private var smallWidgetView: some View {
         ZStack {
             palette.background
-            PaperGrain(color: palette.grain, density: 38)
+            PaperGrain(color: palette.grain, density: 36)
 
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 4) {
-                    GrugIcon(.sun, size: 11, lineWidth: 1.4)
-                        .foregroundStyle(palette.seal.opacity(0.85))
-                        .accessibilityHidden(true)
-                    Text(entry.dayLabel)
-                        .font(GrugFont.micro)
-                        .foregroundStyle(palette.soft)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    Spacer(minLength: 0)
-                }
-
                 Text(entry.text)
                     .font(GrugFont.widgetSmall)
                     .lineSpacing(GrugFont.lineSpacing(for: .widgetSmall))
@@ -318,24 +401,23 @@ struct XiaoShiJiWidgetEntryView: View {
                     .minimumScaleFactor(0.76)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer(minLength: 2)
+                Spacer(minLength: 4)
 
-                HStack(alignment: .center, spacing: 6) {
-                    SketchUnderline(seed: 1.3)
-                        .stroke(
-                            palette.seal.opacity(0.62),
-                            style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
-                        )
-                        .frame(width: 42, height: 5)
-                        .accessibilityHidden(true)
-                    Spacer(minLength: 0)
-                    Text(entry.themeTitle)
-                        .font(GrugFont.label)
-                        .foregroundStyle(palette.seal)
-                        .lineLimit(1)
-                }
+                SketchUnderline(seed: 1.3)
+                    .stroke(
+                        palette.ink.opacity(0.36),
+                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
+                    )
+                    .frame(width: 44, height: 5)
+                    .accessibilityHidden(true)
+
+                Text("小石记 · \(entry.dotDateLabel)")
+                    .font(GrugFont.micro)
+                    .foregroundStyle(palette.soft)
+                    .monospacedDigit()
+                    .lineLimit(1)
             }
-            .padding(15)
+            .padding(16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(for: .widget) { palette.background }
@@ -349,30 +431,12 @@ struct XiaoShiJiWidgetEntryView: View {
             PaperGrain(color: palette.grain, density: 48)
 
             VStack(alignment: .leading, spacing: 8) {
-                // 顶栏：日期 + 手绘分类框
-                HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        GrugIcon(.sun, size: 12, lineWidth: 1.4)
-                            .foregroundStyle(palette.seal.opacity(0.85))
-                            .accessibilityHidden(true)
-                        Text(entry.dayLabel)
-                            .font(GrugFont.micro)
-                            .foregroundStyle(palette.soft)
-                            .monospacedDigit()
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    themeStampBadge
-                }
-
-                // 主区：左 66% 手写语录 + 右 34% 当日单色涂鸦 / 手绘阿砾
+                // 主区：左 64% 大字手写语录 + 右 36% 当日单色涂鸦 / 极简手绘叠石
                 GeometryReader { proxy in
-                    let spacing: CGFloat = 10
+                    let spacing: CGFloat = 12
                     let usableWidth = max(0, proxy.size.width - spacing)
-                    let quoteWidth = usableWidth * 0.66
-                    let artWidth = usableWidth * 0.34
+                    let quoteWidth = usableWidth * 0.64
+                    let artWidth = usableWidth * 0.36
 
                     HStack(alignment: .center, spacing: spacing) {
                         Text(entry.text)
@@ -396,10 +460,10 @@ struct XiaoShiJiWidgetEntryView: View {
                                     .padding(2)
                                     .accessibilityHidden(true)
                             } else {
-                                WidgetAliyi(
+                                WidgetStone(
                                     lineColor: palette.ink,
-                                    bodyColor: palette.ink.opacity(0.10),
-                                    size: min(64, max(44, artWidth * 0.72))
+                                    bodyColor: palette.ink.opacity(0.09),
+                                    size: min(68, max(46, artWidth * 0.72))
                                 )
                             }
                         }
@@ -408,20 +472,23 @@ struct XiaoShiJiWidgetEntryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
 
-                // 底边手绘细线
-                HStack(alignment: .center, spacing: 8) {
+                // 底部极简落款 + 手绘细线
+                HStack(alignment: .center, spacing: 10) {
+                    Text("小石记 · \(entry.dotDateLabel)")
+                        .font(GrugFont.micro)
+                        .foregroundStyle(palette.soft)
+                        .monospacedDigit()
+                        .lineLimit(1)
+
                     SketchUnderline(seed: 1.7)
                         .stroke(
-                            palette.seal.opacity(0.52),
-                            style: StrokeStyle(lineWidth: 1.5, lineCap: .round)
+                            palette.ink.opacity(0.28),
+                            style: StrokeStyle(lineWidth: 1.35, lineCap: .round)
                         )
-                        .frame(height: 5)
+                        .frame(width: 48, height: 5)
                         .accessibilityHidden(true)
 
-                    Text("小石记")
-                        .font(GrugFont.micro)
-                        .foregroundStyle(palette.soft.opacity(0.85))
-                        .lineLimit(1)
+                    Spacer(minLength: 0)
                 }
             }
             .padding(16)
@@ -430,16 +497,16 @@ struct XiaoShiJiWidgetEntryView: View {
         .containerBackground(for: .widget) { palette.background }
     }
 
-    // MARK: 3. 桌面大号（.systemLarge · Grug 招牌涂鸦大组件）
+    // MARK: 3. 桌面大号（.systemLarge · Grug 招牌留白涂鸦大组件）
 
     private var largeWidgetView: some View {
         ZStack {
             palette.background
-            PaperGrain(color: palette.grain, density: 68)
+            PaperGrain(color: palette.grain, density: 64)
 
             GeometryReader { proxy in
                 let innerHeight = max(0, proxy.size.height - 40)
-                let stageHeight = max(124, innerHeight * 0.49)
+                let stageHeight = max(124, innerHeight * 0.50)
 
                 VStack(alignment: .leading, spacing: 12) {
                     // 上半屏约 50% 大留白单色手绘涂鸦舞台
@@ -461,7 +528,7 @@ struct XiaoShiJiWidgetEntryView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: stageHeight)
 
-                    // 下半屏：大字手写语录 + 手绘下划线 + 左下角极简 Grug 落款（小石记 · 5.11）
+                    // 下半屏：左对齐大字手写语录 + 手绘细线 + 左下角极简落款 `小石记 · M.d`
                     Text(entry.text)
                         .font(GrugFont.widgetLarge)
                         .lineSpacing(GrugFont.lineSpacing(for: .widgetLarge))
@@ -474,25 +541,19 @@ struct XiaoShiJiWidgetEntryView: View {
 
                     SketchUnderline(seed: 2.1)
                         .stroke(
-                            palette.ink.opacity(0.45),
-                            style: StrokeStyle(lineWidth: 1.7, lineCap: .round)
+                            palette.ink.opacity(0.38),
+                            style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
                         )
-                        .frame(width: 88, height: 6)
+                        .frame(width: 78, height: 6)
                         .accessibilityHidden(true)
 
                     Spacer(minLength: 0)
 
-                    HStack(alignment: .center, spacing: 8) {
-                        Text("小石记 · \(entry.dotDateLabel)")
-                            .font(GrugFont.label)
-                            .foregroundStyle(palette.ink.opacity(0.80))
-                            .monospacedDigit()
-                            .lineLimit(1)
-
-                        Spacer(minLength: 0)
-
-                        themeStampBadge
-                    }
+                    Text("小石记 · \(entry.dotDateLabel)")
+                        .font(GrugFont.label)
+                        .foregroundStyle(palette.soft)
+                        .monospacedDigit()
+                        .lineLimit(1)
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -509,13 +570,9 @@ struct XiaoShiJiWidgetEntryView: View {
             HStack(spacing: 4) {
                 GrugIcon(.sun, size: 11, lineWidth: 1.4)
                     .accessibilityHidden(true)
-                Text(entry.dayLabel)
+                Text("小石记 · \(entry.dotDateLabel)")
                     .font(GrugFont.micro)
                     .monospacedDigit()
-                Text("·")
-                    .font(GrugFont.micro)
-                Text(entry.themeTitle)
-                    .font(GrugFont.micro)
             }
             .opacity(0.82)
             .lineLimit(1)
@@ -532,22 +589,23 @@ struct XiaoShiJiWidgetEntryView: View {
         .containerBackground(.clear, for: .widget)
     }
 
-    // MARK: 5. 锁屏圆形（.accessoryCircular）
+    // MARK: 5. 锁屏圆形（.accessoryCircular · 叠石 + 当日日期号）
 
     private var lockScreenCircularView: some View {
         ZStack {
             AccessoryWidgetBackground()
 
-            VStack(spacing: 2) {
-                WidgetAliyi(
+            VStack(spacing: 1) {
+                WidgetStone(
                     lineColor: .primary,
-                    bodyColor: .primary.opacity(0.16),
-                    size: 26
+                    bodyColor: .primary.opacity(0.14),
+                    size: 24
                 )
-                Text(entry.themeTitle)
-                    .font(GrugFont.fixed(size: 10.5))
+                Text(entry.dayOfMonthLabel)
+                    .font(GrugFont.fixed(size: 12))
+                    .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.82)
+                    .minimumScaleFactor(0.85)
             }
             .padding(4)
         }
@@ -567,23 +625,7 @@ struct XiaoShiJiWidgetEntryView: View {
         .containerBackground(.clear, for: .widget)
     }
 
-    // MARK: 复用小部件
-
-    private var themeStampBadge: some View {
-        Text(entry.themeTitle)
-            .font(GrugFont.label)
-            .foregroundStyle(palette.seal)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2.5)
-            .background(
-                SketchFrame(wobble: 1.3, seed: 2.3)
-                    .stroke(
-                        palette.seal.opacity(0.58),
-                        style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round)
-                    )
-            )
-            .lineLimit(1)
-    }
+    // MARK: 复用读取
 
     private func loadDoodleImage() -> Image? {
         guard let path = entry.doodlePath,
@@ -608,7 +650,7 @@ struct XiaoShiJiWidget: Widget {
             XiaoShiJiWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("今日小石")
-        .description("桌面与锁屏看一眼今天这一句，支持独立选纸色，中号与大号还能摆出你的当日涂鸦。")
+        .description("桌面与锁屏看一眼今天这一句，支持 10 套纸色独立搭配，中号与大号还能摆出你的当日涂鸦。")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
@@ -621,19 +663,18 @@ struct XiaoShiJiWidget: Widget {
     }
 }
 
-// MARK: - 预览（覆盖晨黄大号、多色桌面与三种锁屏尺寸）
+// MARK: - 预览（覆盖薰衣草紫/晨黄大号、多色桌面与三种锁屏尺寸）
 
-#Preview("晨黄大号", as: .systemLarge) {
+#Preview("薰衣草大号", as: .systemLarge) {
     XiaoShiJiWidget()
 } timeline: {
     WisdomEntry(
         date: Date(),
         dayNumber: 20454,
-        text: "先做五分钟，做不下去再说。",
-        themeTitle: "动手",
+        text: "好事发生时就安静开心，坏事来了就在里面找一颗小糖。",
         dayLabel: "12 月 27 日",
         compactDateLabel: "12/27",
-        surface: .sunlit,
+        surface: .lavender,
         doodlePath: nil,
         showsDoodle: true
     )
@@ -641,10 +682,9 @@ struct XiaoShiJiWidget: Widget {
         date: Date().addingTimeInterval(60 * 60 * 24),
         dayNumber: 20455,
         text: "着急的时候，先喝口水，不急这三十秒。",
-        themeTitle: "心气",
         dayLabel: "12 月 28 日",
         compactDateLabel: "12/28",
-        surface: .terracotta,
+        surface: .sunlit,
         doodlePath: nil,
         showsDoodle: true
     )
@@ -657,7 +697,6 @@ struct XiaoShiJiWidget: Widget {
         date: Date(),
         dayNumber: 20454,
         text: "今天只捡一块小石头，捡完就够了。",
-        themeTitle: "动手",
         dayLabel: "12 月 27 日",
         compactDateLabel: "12/27",
         surface: .forest,
@@ -668,7 +707,6 @@ struct XiaoShiJiWidget: Widget {
         date: Date().addingTimeInterval(60 * 60 * 24),
         dayNumber: 20455,
         text: "慢一点没关系，只要今天也在往前挪。",
-        themeTitle: "慢进",
         dayLabel: "12 月 28 日",
         compactDateLabel: "12/28",
         surface: .dusk,
@@ -684,7 +722,6 @@ struct XiaoShiJiWidget: Widget {
         date: Date(),
         dayNumber: 20454,
         text: "先做五分钟，做不下去再说。",
-        themeTitle: "动手",
         dayLabel: "12 月 27 日",
         compactDateLabel: "12/27",
         surface: .paper,
@@ -695,10 +732,9 @@ struct XiaoShiJiWidget: Widget {
         date: Date().addingTimeInterval(60 * 60 * 24),
         dayNumber: 20455,
         text: "累了就放一放，石头不会长腿跑掉。",
-        themeTitle: "歇息",
         dayLabel: "12 月 28 日",
         compactDateLabel: "12/28",
-        surface: .sky,
+        surface: .lavender,
         doodlePath: nil,
         showsDoodle: true
     )
@@ -711,7 +747,6 @@ struct XiaoShiJiWidget: Widget {
         date: Date(),
         dayNumber: 20454,
         text: "着急的时候，先喝口水，不急这三十秒。",
-        themeTitle: "心气",
         dayLabel: "12 月 27 日",
         compactDateLabel: "12/27",
         surface: .system,
@@ -727,7 +762,6 @@ struct XiaoShiJiWidget: Widget {
         date: Date(),
         dayNumber: 20454,
         text: "先做五分钟，做不下去再说。",
-        themeTitle: "动手",
         dayLabel: "12 月 27 日",
         compactDateLabel: "12/27",
         surface: .system,
@@ -743,7 +777,6 @@ struct XiaoShiJiWidget: Widget {
         date: Date(),
         dayNumber: 20454,
         text: "先做五分钟，做不下去再说。",
-        themeTitle: "动手",
         dayLabel: "12 月 27 日",
         compactDateLabel: "12/27",
         surface: .system,

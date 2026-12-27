@@ -11,9 +11,9 @@ import AppIntents
 import Foundation
 import WidgetKit
 
-// MARK: - 纸面颜色选项（覆盖全部 9 套纸色配置）
+// MARK: - 纸面颜色选项（覆盖全部 10 套纸色配置）
 
-/// 单个小组件可独立指定的纸面颜色（`followApp` 跟随主 App，其余 8 项锁定纯色纸面）。
+/// 单个小组件可独立指定的纸面颜色（`followApp` 跟随主 App，其余 9 项锁定纯色纸面）。
 enum WidgetSurfaceOption: String, AppEnum, CaseIterable, Sendable {
     case followApp
     case paper
@@ -24,6 +24,7 @@ enum WidgetSurfaceOption: String, AppEnum, CaseIterable, Sendable {
     case dusk
     case sunlit
     case terracotta
+    case lavender
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = TypeDisplayRepresentation(name: "纸面颜色")
 
@@ -36,7 +37,8 @@ enum WidgetSurfaceOption: String, AppEnum, CaseIterable, Sendable {
         .mint: DisplayRepresentation(title: "薄荷", subtitle: "淡薄荷纸 · 暗酒红墨"),
         .dusk: DisplayRepresentation(title: "夜海", subtitle: "深靛夜纸 · 暖橙墨"),
         .sunlit: DisplayRepresentation(title: "晨黄", subtitle: "晨光黄纸 · 松林绿墨"),
-        .terracotta: DisplayRepresentation(title: "暖陶", subtitle: "暖陶红纸 · 深赭墨")
+        .terracotta: DisplayRepresentation(title: "暖陶", subtitle: "暖陶红纸 · 深赭墨"),
+        .lavender: DisplayRepresentation(title: "薰衣草", subtitle: "薰衣草淡紫纸 · 深炭墨")
     ]
 
     /// 转换为对应的 `PaperSurface`；选择 `.followApp` 时返回 `nil`，由调用方回落到 App 偏好。
@@ -51,6 +53,7 @@ enum WidgetSurfaceOption: String, AppEnum, CaseIterable, Sendable {
         case .dusk: return .dusk
         case .sunlit: return .sunlit
         case .terracotta: return .terracotta
+        case .lavender: return .lavender
         }
     }
 
@@ -60,9 +63,9 @@ enum WidgetSurfaceOption: String, AppEnum, CaseIterable, Sendable {
     }
 }
 
-// MARK: - 小组件配置 Intent
+// MARK: - 今日小石小组件配置 Intent
 
-/// 长按小组件「编辑小组件」面板对应的配置 Intent。
+/// 长按「今日小石」小组件「编辑小组件」面板对应的配置 Intent。
 struct XiaoShiJiWidgetIntent: WidgetConfigurationIntent {
 
     static let title: LocalizedStringResource = "今日小石配置"
@@ -80,5 +83,24 @@ struct XiaoShiJiWidgetIntent: WidgetConfigurationIntent {
     init(surface: WidgetSurfaceOption, showsDoodle: Bool = true) {
         self.surface = surface
         self.showsDoodle = showsDoodle
+    }
+}
+
+// MARK: - 小石手绘日历小组件配置 Intent
+
+/// 长按「小石日历」手绘月历小组件「编辑小组件」面板对应的独立换色 Intent。
+struct XiaoShiJiCalendarWidgetIntent: WidgetConfigurationIntent {
+
+    static let title: LocalizedStringResource = "小石手绘日历配置"
+
+    static let description = IntentDescription("为手绘月历小组件单独挑选纸面颜色，与主屏幕纸面自由搭配。")
+
+    @Parameter(title: "纸面颜色", default: .followApp)
+    var surface: WidgetSurfaceOption
+
+    init() {}
+
+    init(surface: WidgetSurfaceOption) {
+        self.surface = surface
     }
 }

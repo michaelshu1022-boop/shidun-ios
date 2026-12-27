@@ -39,6 +39,10 @@ public enum GrugIconKind: String, CaseIterable, Sendable {
     case bolt
     case sparkle
     case battery
+    case campfire
+    case photo
+    case calendar
+    case pebble
 }
 
 public struct GrugIcon: View {
@@ -492,6 +496,135 @@ private struct GrugIconShape: Shape, Sendable {
             p.addLine(to: CGPoint(x: w * 0.12, y: h * 0.30))
             p.move(to: CGPoint(x: w * 0.86, y: h * 0.41))
             p.addLine(to: CGPoint(x: w * 0.87, y: h * 0.59))
+
+        case .campfire:
+            // 复刻 Grug 底部日历过往日期的手绘小篝火：底部交叉双木柴 + 摇曳外火苗 + 内火舌
+            p.move(to: CGPoint(x: w * 0.18, y: h * 0.86))
+            p.addLine(to: CGPoint(x: w * 0.82, y: h * 0.72))
+            p.move(to: CGPoint(x: w * 0.20, y: h * 0.72))
+            p.addLine(to: CGPoint(x: w * 0.80, y: h * 0.86))
+            // 外火苗
+            p.move(to: CGPoint(x: w * 0.30, y: h * 0.72))
+            p.addCurve(
+                to: CGPoint(x: w * 0.51, y: h * 0.14),
+                control1: CGPoint(x: w * 0.19, y: h * 0.54),
+                control2: CGPoint(x: w * 0.31, y: h * 0.28)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.71, y: h * 0.72),
+                control1: CGPoint(x: w * 0.72, y: h * 0.30),
+                control2: CGPoint(x: w * 0.81, y: h * 0.55)
+            )
+            // 内火舌
+            p.move(to: CGPoint(x: w * 0.42, y: h * 0.70))
+            p.addCurve(
+                to: CGPoint(x: w * 0.50, y: h * 0.42),
+                control1: CGPoint(x: w * 0.38, y: h * 0.59),
+                control2: CGPoint(x: w * 0.43, y: h * 0.48)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.59, y: h * 0.70),
+                control1: CGPoint(x: w * 0.58, y: h * 0.49),
+                control2: CGPoint(x: w * 0.63, y: h * 0.60)
+            )
+
+        case .photo:
+            // 手绘相片外框 + 远山轮廓 + 小太阳
+            p.move(to: CGPoint(x: w * 0.14, y: h * 0.22))
+            p.addQuadCurve(to: CGPoint(x: w * 0.86, y: h * 0.21), control: CGPoint(x: w * 0.50, y: h * 0.19))
+            p.addQuadCurve(to: CGPoint(x: w * 0.85, y: h * 0.80), control: CGPoint(x: w * 0.88, y: h * 0.50))
+            p.addQuadCurve(to: CGPoint(x: w * 0.15, y: h * 0.79), control: CGPoint(x: w * 0.50, y: h * 0.82))
+            p.addQuadCurve(to: CGPoint(x: w * 0.14, y: h * 0.22), control: CGPoint(x: w * 0.12, y: h * 0.50))
+            // 远山
+            p.move(to: CGPoint(x: w * 0.20, y: h * 0.69))
+            p.addLine(to: CGPoint(x: w * 0.41, y: h * 0.45))
+            p.addLine(to: CGPoint(x: w * 0.56, y: h * 0.60))
+            p.addLine(to: CGPoint(x: w * 0.67, y: h * 0.49))
+            p.addLine(to: CGPoint(x: w * 0.80, y: h * 0.68))
+            // 右上角小太阳圆点
+            p.addEllipse(in: CGRect(x: w * 0.62, y: h * 0.30, width: w * 0.12, height: h * 0.12))
+
+        case .calendar:
+            // 手绘月历外框 + 顶部双环 + 横栏 + 3x2 网格
+            p.move(to: CGPoint(x: w * 0.15, y: h * 0.24))
+            p.addQuadCurve(to: CGPoint(x: w * 0.85, y: h * 0.23), control: CGPoint(x: w * 0.50, y: h * 0.21))
+            p.addQuadCurve(to: CGPoint(x: w * 0.84, y: h * 0.84), control: CGPoint(x: w * 0.87, y: h * 0.54))
+            p.addQuadCurve(to: CGPoint(x: w * 0.16, y: h * 0.83), control: CGPoint(x: w * 0.50, y: h * 0.86))
+            p.addQuadCurve(to: CGPoint(x: w * 0.15, y: h * 0.24), control: CGPoint(x: w * 0.13, y: h * 0.54))
+            // 顶部双装订扣
+            p.move(to: CGPoint(x: w * 0.34, y: h * 0.13))
+            p.addLine(to: CGPoint(x: w * 0.34, y: h * 0.29))
+            p.move(to: CGPoint(x: w * 0.66, y: h * 0.13))
+            p.addLine(to: CGPoint(x: w * 0.66, y: h * 0.29))
+            // 栏头分隔线
+            p.move(to: CGPoint(x: w * 0.16, y: h * 0.41))
+            p.addQuadCurve(to: CGPoint(x: w * 0.84, y: h * 0.40), control: CGPoint(x: w * 0.50, y: h * 0.42))
+            // 内部手绘网格线
+            p.move(to: CGPoint(x: w * 0.39, y: h * 0.42))
+            p.addLine(to: CGPoint(x: w * 0.38, y: h * 0.82))
+            p.move(to: CGPoint(x: w * 0.62, y: h * 0.42))
+            p.addLine(to: CGPoint(x: w * 0.63, y: h * 0.82))
+            p.move(to: CGPoint(x: w * 0.17, y: h * 0.62))
+            p.addQuadCurve(to: CGPoint(x: w * 0.83, y: h * 0.61), control: CGPoint(x: w * 0.50, y: h * 0.63))
+
+        case .pebble:
+            // 非拟人的两块天然叠放小石子轮廓 + 简练排线纹理（无任何五官）
+            // 下方大溪石（扁圆自然卵石）
+            p.move(to: CGPoint(x: w * 0.13, y: h * 0.66))
+            p.addCurve(
+                to: CGPoint(x: w * 0.52, y: h * 0.47),
+                control1: CGPoint(x: w * 0.12, y: h * 0.51),
+                control2: CGPoint(x: w * 0.31, y: h * 0.46)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.87, y: h * 0.67),
+                control1: CGPoint(x: w * 0.74, y: h * 0.48),
+                control2: CGPoint(x: w * 0.88, y: h * 0.55)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.49, y: h * 0.84),
+                control1: CGPoint(x: w * 0.86, y: h * 0.79),
+                control2: CGPoint(x: w * 0.70, y: h * 0.85)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.13, y: h * 0.66),
+                control1: CGPoint(x: w * 0.27, y: h * 0.83),
+                control2: CGPoint(x: w * 0.14, y: h * 0.77)
+            )
+            // 上方小卵石（微倾自然叠放在大石脊上）
+            p.move(to: CGPoint(x: w * 0.28, y: h * 0.36))
+            p.addCurve(
+                to: CGPoint(x: w * 0.51, y: h * 0.19),
+                control1: CGPoint(x: w * 0.27, y: h * 0.24),
+                control2: CGPoint(x: w * 0.39, y: h * 0.18)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.72, y: h * 0.35),
+                control1: CGPoint(x: w * 0.64, y: h * 0.20),
+                control2: CGPoint(x: w * 0.73, y: h * 0.26)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.49, y: h * 0.47),
+                control1: CGPoint(x: w * 0.71, y: h * 0.44),
+                control2: CGPoint(x: w * 0.61, y: h * 0.48)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.28, y: h * 0.36),
+                control1: CGPoint(x: w * 0.37, y: h * 0.46),
+                control2: CGPoint(x: w * 0.29, y: h * 0.43)
+            )
+            // 简练石面斜向排线纹理（下石右下暗面 + 上石右下暗面）
+            let hatches: [(CGPoint, CGPoint)] = [
+                (CGPoint(x: w * 0.56, y: h * 0.76), CGPoint(x: w * 0.64, y: h * 0.68)),
+                (CGPoint(x: w * 0.65, y: h * 0.76), CGPoint(x: w * 0.74, y: h * 0.67)),
+                (CGPoint(x: w * 0.74, y: h * 0.74), CGPoint(x: w * 0.80, y: h * 0.68)),
+                (CGPoint(x: w * 0.52, y: h * 0.42), CGPoint(x: w * 0.58, y: h * 0.36)),
+                (CGPoint(x: w * 0.60, y: h * 0.42), CGPoint(x: w * 0.66, y: h * 0.36))
+            ]
+            for (start, end) in hatches {
+                p.move(to: start)
+                p.addLine(to: end)
+            }
         }
 
         return p

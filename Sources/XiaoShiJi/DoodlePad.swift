@@ -2,15 +2,16 @@
 //  DoodlePad.swift
 //
 //  Grug 式直画画板：
-//   · inlineGrug 模式（今日页）：直接融入整张纸面上半屏，无厚重边框，打开即画，
-//     空画布时显示 Grug 手绘提示与引导动效；开始画或点工具按钮时呼出极简手绘工具条；
-//   · embedded 模式（石匣详情页）：带手描框的独立草稿纸。
-//  全量路由至 GrugFont 与 GrugPressStyle，保持 44pt 触控热区、@MainActor 隔离，
+//   · inlineGrug 模式（主屏每日手帐）：彻底无边框、零多余文字干扰的纯纸面手感，
+//     支持外部顶栏撤销触发（undoTrigger / onUndoStateChange），画笔工具条带弹性进出场动效；
+//   · embedded 模式（详情页）：带手描框的独立草稿纸。
+//  全量路由至 GrugFont 与 GrugPressStyle，保持 ≥ 44pt 触控热区、@MainActor 隔离，
 //  清空操作经 Data + MainActor.assumeIsolated 注册到 undoManager 支持撤销，无重复落盘。
 //
 
 import SwiftUI
 import PencilKit
+import UIKit
 
 @MainActor
 struct DoodlePad: View {
@@ -26,8 +27,10 @@ struct DoodlePad: View {
     let canvasHeight: CGFloat
     let isEditable: Bool
     let showsToolsByDefault: Bool
+    let undoTrigger: Int
     let ensureRecord: @MainActor () -> WisdomRecord?
     let onSave: @MainActor (WisdomRecord, PKDrawing) -> Void
+    let onUndoStateChange: (@MainActor (Bool) -> Void)?
     let onCollapse: (@MainActor () -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
@@ -50,8 +53,10 @@ struct DoodlePad: View {
         canvasHeight: CGFloat = 240,
         isEditable: Bool = true,
         showsToolsByDefault: Bool = true,
+        undoTrigger: Int = 0,
         ensureRecord: @escaping @MainActor () -> WisdomRecord?,
         onSave: @escaping @MainActor (WisdomRecord, PKDrawing) -> Void,
+        onUndoStateChange: (@MainActor (Bool) -> Void)? = nil,
         onCollapse: (@MainActor () -> Void)? = nil
     ) {
         self.initialDrawing = initialDrawing
@@ -60,8 +65,10 @@ struct DoodlePad: View {
         self.canvasHeight = canvasHeight
         self.isEditable = isEditable
         self.showsToolsByDefault = showsToolsByDefault
+        self.undoTrigger = undoTrigger
         self.ensureRecord = ensureRecord
         self.onSave = onSave
+        self.onUndoStateChange = onUndoStateChange
         self.onCollapse = onCollapse
         self._drawing = State(initialValue: initialDrawing)
         self._showsToolbar = State(initialValue: showsToolsByDefault)
@@ -72,11 +79,18 @@ struct DoodlePad: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             canvasStage
             if isEditable && showsToolbar {
                 toolbarStrip
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .asymmetric(
+                                insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .top)),
+                                removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .top))
+                            )
+                    )
             }
         }
         .onAppear {
@@ -86,9 +100,12 @@ struct DoodlePad: View {
             drawing = initialDrawing
             refreshAvailability()
         }
+        .onChange(of: undoTrigger) { _, _ in
+            performUndo()
+        }
     }
 
-    // MARK: - 画布舞台
+    // MARK: - 画布舞台（inlineGrug 无边框纯纸面）
 
     private var canvasStage: some View {
         ZStack {
@@ -97,8 +114,10 @@ struct DoodlePad: View {
                     .fill(palette.card.opacity(0.88))
             }
 
-            if drawing.strokes.isEmpty {
-                emptyCanvasHint
+            if drawing.strokes.isEmpty && style == .embedded {
+                Text("在这儿画点什么吧。")
+                    .grugText(.caption)
+                    .foregroundStyle(palette.soft.opacity(0.75))
                     .allowsHitTesting(false)
             }
 
@@ -121,7 +140,7 @@ struct DoodlePad: View {
                     refreshAvailability()
                 }
             )
-            .padding(style == .embedded ? 6 : 2)
+            .padding(style == .embedded ? 6 : 0)
             .clipShape(
                 style == .embedded
                     ? AnyShape(SketchFrame(wobble: 2.2, seed: 0.6))
@@ -143,75 +162,57 @@ struct DoodlePad: View {
         .overlay(alignment: .bottomTrailing) {
             if style == .inlineGrug && isEditable {
                 inlineCanvasControls
-                    .padding(.trailing, 4)
-                    .padding(.bottom, 4)
+                    .padding(.trailing, 2)
+                    .padding(.bottom, 2)
             }
         }
     }
 
-    private var emptyCanvasHint: some View {
-        VStack(spacing: 6) {
-            if style == .inlineGrug {
-                Text(isEditable ? "在这儿画两笔，送给今天" : "这一天留白着")
-                    .grugText(.caption)
-                    .foregroundStyle(palette.soft.opacity(0.75))
-                if isEditable {
-                    GrugLottieView(
-                        .drawHint,
-                        loopMode: .loop,
-                        tintColor: palette.soft.opacity(0.68)
-                    )
-                    .frame(width: 60, height: 60)
-                    .accessibilityHidden(true)
-                }
-            } else {
-                Text("在这儿画点什么吧。")
-                    .grugText(.caption)
-                    .foregroundStyle(palette.soft.opacity(0.75))
-            }
-        }
-    }
-
-    /// Grug 直画画布右下角的极轻悬浮控制：撤销 / 呼出画笔条（均保持 44pt 触控热区）。
+    /// Grug 直画画布右下角极轻悬浮钮：仅一个轻盈手绘笔图标开关工具条（触控热区 44×44pt）。
     private var inlineCanvasControls: some View {
-        HStack(spacing: 4) {
-            if undoAvailable {
+        HStack(spacing: 2) {
+            if !drawing.strokes.isEmpty && !showsToolbar {
                 Button {
-                    performUndo()
+                    clearCanvas()
+                    if preferences.hapticsEnabled {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
                 } label: {
-                    GrugIcon(.undo, size: 16)
-                        .foregroundStyle(palette.soft)
+                    GrugIcon(.trash, size: 15, lineWidth: 1.55)
+                        .foregroundStyle(palette.soft.opacity(0.72))
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
-                .accessibilityLabel("撤销上一笔")
+                .accessibilityLabel("清空画布")
+                .transition(.opacity)
             }
 
             Button {
                 if reduceMotion {
                     showsToolbar.toggle()
                 } else {
-                    withAnimation(.easeInOut(duration: 0.16)) { showsToolbar.toggle() }
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.76)) {
+                        showsToolbar.toggle()
+                    }
+                }
+                if preferences.hapticsEnabled {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
             } label: {
-                HStack(spacing: 5) {
-                    GrugIcon(showsToolbar ? .chevronUp : tool.grugIcon, size: 15)
-                    Text(showsToolbar ? "收起画笔" : "画笔")
-                        .grugText(.label)
+                ZStack {
+                    SketchFrame(wobble: 1.4, seed: 1.9)
+                        .fill(palette.background.opacity(0.84))
+                        .frame(width: 36, height: 36)
+                    SketchFrame(wobble: 1.4, seed: 1.9)
+                        .stroke(
+                            showsToolbar ? palette.seal.opacity(0.68) : palette.ink.opacity(0.28),
+                            style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                        )
+                        .frame(width: 36, height: 36)
+                    GrugIcon(showsToolbar ? .chevronUp : tool.grugIcon, size: 15, lineWidth: 1.65)
+                        .foregroundStyle(showsToolbar ? palette.seal : palette.ink.opacity(0.78))
                 }
-                .foregroundStyle(showsToolbar ? palette.seal : palette.soft)
-                .padding(.horizontal, 10)
-                .frame(minHeight: 36)
-                .background(
-                    SketchCardBackground(
-                        fill: palette.background.opacity(0.88),
-                        border: showsToolbar ? palette.seal.opacity(0.55) : palette.ink.opacity(0.24),
-                        lineWidth: 1.4,
-                        seed: 1.9
-                    )
-                    .padding(2)
-                )
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -220,12 +221,12 @@ struct DoodlePad: View {
         }
     }
 
-    // MARK: - 轻量手绘工具条
+    // MARK: - 极轻手绘工具条
 
     private var toolbarStrip: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     ForEach(PenTool.allCases) { item in
                         toolChip(item)
                     }
@@ -237,15 +238,14 @@ struct DoodlePad: View {
                 .padding(.vertical, 2)
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 2) {
                         ForEach(DoodleInk.allCases) { item in
                             inkDot(item)
                         }
                     }
                     .padding(.horizontal, 2)
-                    .padding(.vertical, 2)
                 }
 
                 iconButton("撤销", icon: .undo, enabled: undoAvailable) {
@@ -279,30 +279,33 @@ struct DoodlePad: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 
     private func toolChip(_ item: PenTool) -> some View {
         let selected = tool == item
         return Button {
             tool = item
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 GrugIcon(item.grugIcon, size: 14)
                 Text(item.title)
                     .grugText(.label)
             }
             .foregroundStyle(selected ? palette.seal : palette.soft)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 38)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 34)
             .background(
                 SketchCardBackground(
-                    fill: selected ? palette.seal.opacity(0.12) : palette.card.opacity(0.7),
-                    border: selected ? palette.seal.opacity(0.60) : palette.ink.opacity(0.24),
-                    lineWidth: selected ? 1.7 : 1.3,
+                    fill: selected ? palette.seal.opacity(0.11) : palette.card.opacity(0.55),
+                    border: selected ? palette.seal.opacity(0.58) : palette.ink.opacity(0.20),
+                    lineWidth: selected ? 1.6 : 1.2,
                     seed: 1.1
                 )
-                .padding(3)
+                .padding(2)
             )
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
@@ -317,11 +320,14 @@ struct DoodlePad: View {
         return Button {
             ink = item
             if tool == .eraser { tool = .pen }
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
         } label: {
             ZStack {
                 Circle()
                     .fill(item.color(for: palette))
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
                     .overlay {
                         Circle()
                             .strokeBorder(
@@ -334,11 +340,11 @@ struct DoodlePad: View {
                 if selected {
                     SketchBorder(
                         color: palette.seal,
-                        lineWidth: 2.0,
-                        wobble: 1.3,
+                        lineWidth: 1.9,
+                        wobble: 1.2,
                         seed: 2.7
                     )
-                    .frame(width: 32, height: 32)
+                    .frame(width: 30, height: 30)
                 }
             }
             .frame(width: 44, height: 44)
@@ -354,20 +360,23 @@ struct DoodlePad: View {
         return Button {
             width = item
             preferences.penWidth = item
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
         } label: {
             Text(item.title)
                 .grugText(.label)
                 .foregroundStyle(selected ? palette.background : palette.soft)
-                .padding(.horizontal, 11)
-                .frame(minHeight: 38)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 34)
                 .background(
                     SketchCardBackground(
-                        fill: selected ? palette.ink : palette.card.opacity(0.7),
-                        border: selected ? palette.ink : palette.ink.opacity(0.24),
-                        lineWidth: 1.4,
+                        fill: selected ? palette.ink : palette.card.opacity(0.55),
+                        border: selected ? palette.ink : palette.ink.opacity(0.20),
+                        lineWidth: 1.3,
                         seed: 4.2
                     )
-                    .padding(3)
+                    .padding(2)
                 )
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -385,17 +394,8 @@ struct DoodlePad: View {
     ) -> some View {
         Button(action: action) {
             GrugIcon(icon, size: 16)
-                .foregroundStyle(enabled ? palette.ink : palette.soft.opacity(0.35))
+                .foregroundStyle(enabled ? palette.ink : palette.soft.opacity(0.32))
                 .frame(width: 44, height: 44)
-                .background(
-                    SketchCardBackground(
-                        fill: palette.card.opacity(0.65),
-                        border: palette.ink.opacity(enabled ? 0.28 : 0.12),
-                        lineWidth: 1.3,
-                        seed: 6.3
-                    )
-                    .padding(4)
-                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.grugPress)
@@ -406,7 +406,7 @@ struct DoodlePad: View {
     // MARK: - 动作（全部单次落盘，清空可撤销）
 
     private func performUndo() {
-        guard let canvas else { return }
+        guard let canvas, canvas.undoManager?.canUndo == true else { return }
         canvas.undoManager?.undo()
         drawing = canvas.drawing
         refreshAvailability()
@@ -414,7 +414,7 @@ struct DoodlePad: View {
     }
 
     private func performRedo() {
-        guard let canvas else { return }
+        guard let canvas, canvas.undoManager?.canRedo == true else { return }
         canvas.undoManager?.redo()
         drawing = canvas.drawing
         refreshAvailability()
@@ -450,8 +450,11 @@ struct DoodlePad: View {
     }
 
     private func refreshAvailability() {
-        undoAvailable = canvas?.undoManager?.canUndo ?? false
-        redoAvailable = canvas?.undoManager?.canRedo ?? false
+        let canUndo = canvas?.undoManager?.canUndo ?? false
+        let canRedo = canvas?.undoManager?.canRedo ?? false
+        undoAvailable = canUndo
+        redoAvailable = canRedo
+        onUndoStateChange?(canUndo)
     }
 
     private func persist(_ current: PKDrawing) {

@@ -14,6 +14,9 @@ import Foundation
 import SwiftData
 import PencilKit
 import OSLog
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 @MainActor
 public struct WisdomRepository {
@@ -261,13 +264,14 @@ public struct WisdomRepository {
         return (days, visits)
     }
 
-    // MARK: - 备注与涂鸦
+    // MARK: - 备注、涂鸦与照片
 
-    /// 写一句话批注（同时把收藏项上的 caption 更新到一致）。
+    /// 写一句话批注（同时把收藏项上的 caption 更新到一致，并同步日历索引）。
     public func setNote(_ text: String, on record: WisdomRecord) {
         record.noteText = text
         syncCaption(with: record)
         save()
+        syncCalendarIndex()
     }
 
     /// 更新仅存在于石匣中的收藏项批注（没有对应 WisdomRecord 时使用）。
@@ -283,10 +287,68 @@ public struct WisdomRepository {
         item.caption = String(record.noteText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
     }
 
-    /// 保存 PencilKit 涂鸦。
+    /// 保存 PencilKit 涂鸦并同步日历索引。
     public func setDoodle(_ drawing: PKDrawing, on record: WisdomRecord) {
         record.save(drawing: drawing)
         save()
+        syncCalendarIndex()
+    }
+
+    /// 向某一天的手帐记录追加一张照片文件名并同步日历索引。
+    public func addPhoto(filename: String, to record: WisdomRecord) {
+        let trimmed = filename.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if !record.photoFilenames.contains(trimmed) {
+            record.photoFilenames.append(trimmed)
+        }
+        save()
+        syncCalendarIndex()
+    }
+
+    /// 从某一天的手帐记录移除指定照片文件名并同步日历索引。
+    public func removePhoto(filename: String, from record: WisdomRecord) {
+        record.photoFilenames.removeAll { $0 == filename }
+        save()
+        syncCalendarIndex()
+    }
+
+    /// 重新排列某一天的手帐照片顺序并同步日历索引。
+    public func reorderPhotos(_ filenames: [String], on record: WisdomRecord) {
+        var seen = Set<String>()
+        record.photoFilenames = filenames.compactMap { raw in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { return nil }
+            return trimmed
+        }
+        save()
+        syncCalendarIndex()
+    }
+
+    /// 扫描全部记录生成轻量日历状态索引，写入 App Group 并刷新所有桌面小组件。
+    public func syncCalendarIndex() {
+        let descriptor = FetchDescriptor<WisdomRecord>()
+        let records = (try? context.fetch(descriptor)) ?? []
+
+        var index: [Int: JournalDayStatus] = [:]
+        index.reserveCapacity(records.count)
+        for record in records {
+            let hasNote = !record.noteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasDoodle = record.strokeCount > 0
+            let photoCount = record.photoFilenames.count
+            let status = JournalDayStatus(
+                hasNote: hasNote,
+                hasDoodle: hasDoodle,
+                photoCount: photoCount
+            )
+            if status.hasAnyContent {
+                index[record.dayNumber] = status
+            }
+        }
+
+        JournalCalendarIndex.save(index)
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 
     // MARK: - 落盘

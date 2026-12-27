@@ -13,7 +13,7 @@ import Observation
 import WidgetKit
 #endif
 
-/// 纸面主题（Grug 式一纸一墨：跟随系统 / 白纸 / 暗洞 / 松林 / 晴空 / 薄荷 / 夜海 / 晨黄 / 暖陶）。
+/// 纸面主题（Grug 式一纸一墨：跟随系统 / 白纸 / 暗洞 / 松林 / 晴空 / 薄荷 / 夜海 / 晨黄 / 暖陶 / 薰衣草）。
 public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable {
     case system
     case paper
@@ -24,12 +24,13 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
     case dusk
     case sunlit
     case terracotta
+    case lavender
 
     public var id: String { rawValue }
 
     /// 不含「随系统」的全部纯色纸面列表（便于色点选择器与独立小组件配色使用）。
     public static var solidSurfaces: [PaperSurface] {
-        [.paper, .cave, .forest, .sky, .mint, .dusk, .sunlit, .terracotta]
+        [.paper, .cave, .forest, .sky, .mint, .dusk, .sunlit, .terracotta, .lavender]
     }
 
     public var title: String {
@@ -43,6 +44,7 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
         case .dusk: return "夜海"
         case .sunlit: return "晨黄"
         case .terracotta: return "暖陶"
+        case .lavender: return "薰衣草"
         }
     }
 
@@ -58,6 +60,7 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
         case .dusk: return "深靛夜纸 · 暖橙墨"
         case .sunlit: return "亮黄纸面 · 森林绿墨"
         case .terracotta: return "暖陶红纸 · 深赭墨"
+        case .lavender: return "薰衣草淡紫纸 · 深炭墨"
         }
     }
 
@@ -65,7 +68,7 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
     public var prefersDarkInterface: Bool? {
         switch self {
         case .system: return nil
-        case .paper, .sky, .mint, .sunlit, .terracotta: return false
+        case .paper, .sky, .mint, .sunlit, .terracotta, .lavender: return false
         case .cave, .forest, .dusk: return true
         }
     }
@@ -81,6 +84,7 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
         case .dusk: return 0x0B0B1A
         case .sunlit: return 0xFFDF00
         case .terracotta: return 0xD9855D
+        case .lavender: return 0xC9B8EE
         }
     }
 
@@ -95,6 +99,7 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
         case .dusk: return 0xF28C38
         case .sunlit: return 0x2B5B3B
         case .terracotta: return 0x231610
+        case .lavender: return 0x181620
         }
     }
 
@@ -109,6 +114,7 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
         case .dusk: return 0xFFB56B
         case .sunlit: return 0x9C2D11
         case .terracotta: return 0x5B1907
+        case .lavender: return 0x6E2448
         }
     }
 }

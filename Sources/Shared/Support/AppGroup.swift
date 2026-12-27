@@ -34,3 +34,86 @@ public enum AppGroup {
             .appendingPathComponent("day-\(dayNumber).png")
     }
 }
+
+/// 某一天的轻量记录状态快照（供主 App 底部日历栏与桌面日历小组件共享，零 SwiftData 依赖）。
+public struct JournalDayStatus: Codable, Hashable, Sendable {
+    public var hasNote: Bool
+    public var hasDoodle: Bool
+    public var photoCount: Int
+
+    public var hasAnyContent: Bool {
+        hasNote || hasDoodle || photoCount > 0
+    }
+
+    public init(hasNote: Bool = false, hasDoodle: Bool = false, photoCount: Int = 0) {
+        self.hasNote = hasNote
+        self.hasDoodle = hasDoodle
+        self.photoCount = photoCount
+    }
+}
+
+/// 轻量日历状态索引：主 App 每次改动笔记/涂鸦/照片后同步写入 JSON，
+/// 同时落盘至 App Group 的 `calendar-index.json` 与 `AppGroup.defaults`，
+/// 保证真机小组件与未签名模拟器均能零依赖读取。
+public enum JournalCalendarIndex {
+    private static let fileName = "calendar-index.json"
+    private static let defaultsKey = "xiaoshiji.calendarIndex.v1"
+
+    private static var indexFileURL: URL? {
+        AppGroup.containerURL?.appendingPathComponent(fileName, isDirectory: false)
+    }
+
+    public static func load() -> [Int: JournalDayStatus] {
+        if let fileURL = indexFileURL,
+           let data = try? Data(contentsOf: fileURL),
+           let decoded = decodeIndex(from: data) {
+            return decoded
+        }
+
+        if let data = AppGroup.defaults.data(forKey: defaultsKey),
+           let decoded = decodeIndex(from: data) {
+            return decoded
+        }
+
+        return [:]
+    }
+
+    public static func save(_ map: [Int: JournalDayStatus]) {
+        var stringKeyed: [String: JournalDayStatus] = [:]
+        stringKeyed.reserveCapacity(map.count)
+        for (day, status) in map {
+            stringKeyed[String(day)] = status
+        }
+
+        guard let data = try? JSONEncoder().encode(stringKeyed) else { return }
+
+        AppGroup.defaults.set(data, forKey: defaultsKey)
+
+        if let fileURL = indexFileURL {
+            let parent = fileURL.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    private static func decodeIndex(from data: Data) -> [Int: JournalDayStatus]? {
+        let decoder = JSONDecoder()
+        if let stringKeyed = try? decoder.decode([String: JournalDayStatus].self, from: data) {
+            var result: [Int: JournalDayStatus] = [:]
+            result.reserveCapacity(stringKeyed.count)
+            for (key, value) in stringKeyed {
+                if let dayNumber = Int(key) {
+                    result[dayNumber] = value
+                }
+            }
+            return result
+        }
+
+        if let intKeyed = try? decoder.decode([Int: JournalDayStatus].self, from: data) {
+            return intKeyed
+        }
+
+        return nil
+    }
+}
+

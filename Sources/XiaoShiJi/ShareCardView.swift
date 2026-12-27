@@ -2,17 +2,17 @@
 //  ShareCardView.swift
 //  小石记 · XiaoShiJi
 //
-//  「分享卡片」——把今天这一句连同手绘涂鸦、随感与小石印记，印成一张 Grug 风 4:5 竖版海报。
+//  「分享卡片」——把今天这一句连同手帐照片、手绘涂鸦、随感与叠石印记，印成一张 Grug 风 4:5 竖版海报。
 //  基准尺寸 360×450 pt，离屏渲染 scale = 3.0 产出精准 1080×1350 px 高清图（约 5.8 MB），
-//  全卡片排版升级为 GrugFont 手写体，单纸面留白、上半单色涂鸦、下方大字语录与细手绘下划线，
-//  并与全 9 套 PaperSurface（含晨黄 / 暖陶）与官方 Grug 纸墨色值完整对齐。
+//  全卡片排版使用 GrugFont 手写体，无多余分类标签，支持微倾手绘拍立得照片 + 和纸胶带与单色涂鸦拼贴，
+//  并与全 10 套 PaperSurface（含薰衣草紫 / 晨黄 / 暖陶）纸墨色值完整对齐。
 //
 
 import SwiftUI
 import PencilKit
 import UIKit
 
-// MARK: - 纸张主题（经典 4 套 + Grug 6 套纯色纸面，共 10 套）
+// MARK: - 纸张主题（经典 4 套 + Grug 7 套纯色纸面，共 11 套）
 
 public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
 
@@ -26,6 +26,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
     case dusk         // 夜海（Grug）
     case sunlit       // 晨黄（Grug 招牌黄纸）
     case terracotta   // 暖陶（Grug 暖陶纸）
+    case lavender     // 薰衣草（Grug 薰衣草淡紫纸）
 
     public var id: String { rawValue }
 
@@ -41,6 +42,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .dusk: return "夜海"
         case .sunlit: return "晨黄"
         case .terracotta: return "暖陶"
+        case .lavender: return "薰衣草"
         }
     }
 
@@ -56,6 +58,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .dusk: return "深靛夜纸配暖橙墨"
         case .sunlit: return "亮晨黄纸配森林绿墨"
         case .terracotta: return "暖陶红纸配深赭墨"
+        case .lavender: return "薰衣草淡紫纸配深炭墨"
         }
     }
 
@@ -63,7 +66,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .slateNight, .forest, .dusk:
             return true
-        case .cream, .kraft, .inkWash, .sky, .mint, .sunlit, .terracotta:
+        case .cream, .kraft, .inkWash, .sky, .mint, .sunlit, .terracotta, .lavender:
             return false
         }
     }
@@ -81,6 +84,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .dusk: return Palette.duskPaper
         case .sunlit: return Palette.sunlitPaper
         case .terracotta: return Palette.terracottaPaper
+        case .lavender: return Palette.lavenderPaper
         }
     }
 
@@ -97,6 +101,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .dusk: return Palette.duskCard
         case .sunlit: return Palette.sunlitCard
         case .terracotta: return Palette.terracottaCard
+        case .lavender: return Palette.lavenderCard
         }
     }
 
@@ -113,6 +118,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .dusk: return Palette.duskInk
         case .sunlit: return Palette.sunlitInk
         case .terracotta: return Palette.terracottaInk
+        case .lavender: return Palette.lavenderInk
         }
     }
 
@@ -129,6 +135,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .dusk: return Palette.duskSoft
         case .sunlit: return Palette.sunlitSoft
         case .terracotta: return Palette.terracottaSoft
+        case .lavender: return Palette.lavenderSoft
         }
     }
 
@@ -145,6 +152,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .dusk: return Palette.duskSeal
         case .sunlit: return Palette.sunlitSeal
         case .terracotta: return Palette.terracottaSeal
+        case .lavender: return Palette.lavenderSeal
         }
     }
 
@@ -152,7 +160,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         ink.opacity(isDark ? 0.055 : 0.048)
     }
 
-    /// 从当前 App 的全部 9 套 `PaperSurface` 完整映射默认分享纸色。
+    /// 从当前 App 的全部 10 套 `PaperSurface` 完整映射默认分享纸色。
     public static func from(surface: PaperSurface, colorScheme: ColorScheme) -> ShareCardTheme {
         switch surface {
         case .paper: return .cream
@@ -163,6 +171,7 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .dusk: return .dusk
         case .sunlit: return .sunlit
         case .terracotta: return .terracotta
+        case .lavender: return .lavender
         case .system: return colorScheme == .dark ? .slateNight : .cream
         }
     }
@@ -176,19 +185,25 @@ public struct ShareCardContent: Equatable {
     public var dateLine: String
     public var noteText: String
     public var drawing: PKDrawing
+    public var photoImage: UIImage?
+    public var photoCount: Int
 
     public init(
         wisdomText: String,
-        themeTitle: String,
+        themeTitle: String = "",
         dateLine: String,
         noteText: String,
-        drawing: PKDrawing
+        drawing: PKDrawing,
+        photoImage: UIImage? = nil,
+        photoCount: Int = 0
     ) {
         self.wisdomText = wisdomText
         self.themeTitle = themeTitle
         self.dateLine = dateLine
         self.noteText = noteText
         self.drawing = drawing
+        self.photoImage = photoImage
+        self.photoCount = photoCount
     }
 }
 
@@ -201,6 +216,7 @@ public struct ShareCardView: View {
     public let theme: ShareCardTheme
     public var showsDoodle: Bool
     public var showsNote: Bool
+    public var showsPhoto: Bool
 
     public static let baseWidth: CGFloat = 360
     public static let baseHeight: CGFloat = 450
@@ -209,16 +225,26 @@ public struct ShareCardView: View {
         content: ShareCardContent,
         theme: ShareCardTheme,
         showsDoodle: Bool = true,
-        showsNote: Bool = true
+        showsNote: Bool = true,
+        showsPhoto: Bool = true
     ) {
         self.content = content
         self.theme = theme
         self.showsDoodle = showsDoodle
         self.showsNote = showsNote
+        self.showsPhoto = showsPhoto
+    }
+
+    private var hasPhoto: Bool {
+        showsPhoto && content.photoImage != nil
     }
 
     private var hasDoodle: Bool {
         showsDoodle && !content.drawing.strokes.isEmpty
+    }
+
+    private var hasVisualTop: Bool {
+        hasPhoto || hasDoodle
     }
 
     private var noteToShow: String {
@@ -226,6 +252,17 @@ public struct ShareCardView: View {
     }
 
     private var hasNote: Bool { !noteToShow.isEmpty }
+
+    private var polaroidPaper: Color {
+        theme.isDark ? Color(hex: 0xEFEAE0) : Color(hex: 0xFFFDF8)
+    }
+
+    private var footerSignature: String {
+        if let compact = Self.compactStampDate(from: content.dateLine) {
+            return "小石记 \(compact)"
+        }
+        return "小石记"
+    }
 
     public var body: some View {
         ZStack {
@@ -241,18 +278,11 @@ public struct ShareCardView: View {
                 )
                 .padding(12)
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 topRow
 
-                // Grug 经典留白构图：上半单色手绘涂鸦居中，无涂鸦则留出安静纸面
-                if hasDoodle {
-                    DoodleMark(drawing: content.drawing, color: theme.ink)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: hasNote ? 120 : 164)
-                        .padding(.vertical, 2)
-                } else {
-                    Spacer(minLength: 18)
-                }
+                // 上半手帐区：微倾拍立得照片 + 胶带 / 单色手绘涂鸦 / 两者错落拼贴
+                upperJournalStage
 
                 statement
 
@@ -260,17 +290,17 @@ public struct ShareCardView: View {
                     noteBlock
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: 6)
 
                 bottomRow
             }
             .padding(.horizontal, 28)
-            .padding(.vertical, 26)
+            .padding(.vertical, 24)
         }
         .frame(width: Self.baseWidth, height: Self.baseHeight)
     }
 
-    // MARK: 顶部：手写日期 + 轻手绘分类印记
+    // MARK: 顶部：干净的手写日期（彻底无分类标签）
 
     private var topRow: some View {
         HStack(alignment: .center, spacing: 8) {
@@ -281,31 +311,157 @@ public struct ShareCardView: View {
                     .foregroundStyle(theme.soft)
                     .lineLimit(1)
             }
-
             Spacer(minLength: 0)
+        }
+    }
 
-            if !content.themeTitle.isEmpty {
-                Text(content.themeTitle)
-                    .font(GrugFont.fixed(size: 11.5))
-                    .tracking(0.3)
-                    .foregroundStyle(theme.ink.opacity(0.82))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(
-                        SketchFrame(wobble: 1.2, seed: 8.2)
+    // MARK: 上半手帐视觉区（拍立得照片 + 涂鸦拼贴）
+
+    @ViewBuilder
+    private var upperJournalStage: some View {
+        if let photo = content.photoImage, hasPhoto, hasDoodle {
+            // 照片 + 涂鸦并存：左侧微倾手绘拍立得与胶带，右侧错落呈现单色手绘涂鸦
+            HStack(alignment: .center, spacing: 10) {
+                polaroidSticker(
+                    image: photo,
+                    photoWidth: 112,
+                    photoHeight: hasNote ? 86 : 102,
+                    tiltDegrees: -3.2,
+                    showsPeekBack: content.photoCount > 1
+                )
+
+                DoodleMark(drawing: content.drawing, color: theme.ink)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: hasNote ? 108 : 128)
+                    .rotationEffect(.degrees(1.6))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 2)
+        } else if let photo = content.photoImage, hasPhoto {
+            // 仅照片：居中微倾拍立得 + 胶带（多张时隐约露出底层叠影）
+            HStack {
+                Spacer(minLength: 0)
+                polaroidSticker(
+                    image: photo,
+                    photoWidth: hasNote ? 156 : 182,
+                    photoHeight: hasNote ? 106 : 132,
+                    tiltDegrees: -2.4,
+                    showsPeekBack: content.photoCount > 1
+                )
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 3)
+        } else if hasDoodle {
+            // 仅涂鸦：Grug 经典单色手绘留白构图
+            DoodleMark(drawing: content.drawing, color: theme.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: hasNote ? 120 : 162)
+                .padding(.vertical, 2)
+        } else {
+            Spacer(minLength: 18)
+        }
+    }
+
+    private func polaroidSticker(
+        image: UIImage,
+        photoWidth: CGFloat,
+        photoHeight: CGFloat,
+        tiltDegrees: Double,
+        showsPeekBack: Bool
+    ) -> some View {
+        let framePadding: CGFloat = 7
+        let bottomChin: CGFloat = 17
+        let totalWidth = photoWidth + framePadding * 2
+        let totalHeight = photoHeight + framePadding + bottomChin
+
+        return ZStack(alignment: .top) {
+            // 多张照片时在底层露出一张微倾纸边，延续堆叠质感
+            if showsPeekBack {
+                SketchFrame(wobble: 1.4, seed: 8.6)
+                    .fill(polaroidPaper.opacity(0.92))
+                    .overlay(
+                        SketchFrame(wobble: 1.4, seed: 8.6)
                             .stroke(
-                                theme.ink.opacity(0.36),
-                                style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
+                                Color(hex: 0x2A2622).opacity(0.24),
+                                style: StrokeStyle(lineWidth: 1.0, lineCap: .round, lineJoin: .round)
                             )
                     )
+                    .frame(width: totalWidth, height: totalHeight)
+                    .rotationEffect(.degrees(-tiltDegrees + 3.4))
+                    .offset(x: 6, y: 4)
+                    .shadow(color: Color.black.opacity(theme.isDark ? 0.22 : 0.08), radius: 4, y: 2)
             }
+
+            VStack(spacing: 0) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: photoWidth, height: photoHeight)
+                    .clipped()
+                    .clipShape(SketchFrame(wobble: 0.8, seed: 3.1))
+                    .overlay(
+                        SketchFrame(wobble: 0.8, seed: 3.1)
+                            .stroke(
+                                Color(hex: 0x2A2622).opacity(0.16),
+                                style: StrokeStyle(lineWidth: 0.8, lineCap: .round, lineJoin: .round)
+                            )
+                    )
+                    .padding(.top, framePadding)
+                    .padding(.horizontal, framePadding)
+
+                HStack {
+                    Spacer(minLength: 0)
+                    if content.photoCount > 1 {
+                        Text("\(content.photoCount) 张")
+                            .font(GrugFont.fixed(size: 8.5))
+                            .foregroundStyle(Color(hex: 0x5D554B).opacity(0.75))
+                    }
+                }
+                .padding(.horizontal, framePadding + 2)
+                .frame(height: bottomChin)
+            }
+            .frame(width: totalWidth, height: totalHeight)
+            .background(
+                SketchFrame(wobble: 1.5, seed: 2.2)
+                    .fill(polaroidPaper)
+            )
+            .overlay(
+                SketchFrame(wobble: 1.5, seed: 2.2)
+                    .stroke(
+                        Color(hex: 0x2A2622).opacity(0.26),
+                        style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
+                    )
+            )
+            .shadow(
+                color: Color.black.opacity(theme.isDark ? 0.34 : 0.14),
+                radius: 7,
+                y: 4
+            )
+
+            // 顶部半透明手绘和纸胶带
+            ZStack {
+                SketchTape(teethCount: 5, seed: 4.1)
+                    .fill(theme.paper.opacity(theme.isDark ? 0.28 : 0.44))
+                SketchTape(teethCount: 5, seed: 4.1)
+                    .fill(theme.seal.opacity(0.25))
+                SketchTape(teethCount: 5, seed: 4.1)
+                    .stroke(
+                        theme.ink.opacity(0.24),
+                        style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round)
+                    )
+            }
+            .frame(width: 50, height: 14)
+            .rotationEffect(.degrees(-2.8))
+            .offset(y: -7)
         }
+        .rotationEffect(.degrees(tiltDegrees))
+        .padding(.top, 5)
     }
 
     // MARK: 手写大语录 + 细手绘下划线
 
     private var statement: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(content.wisdomText)
                 .font(GrugFont.fixed(size: statementSize))
                 .tracking(0.35)
@@ -326,15 +482,15 @@ public struct ShareCardView: View {
 
     private var statementSize: CGFloat {
         let count = content.wisdomText.count
-        if hasDoodle && hasNote {
-            if count <= 18 { return 21 }
-            if count <= 28 { return 18.5 }
-            return 16.5
+        if hasVisualTop && hasNote {
+            if count <= 18 { return 20 }
+            if count <= 28 { return 18 }
+            return 16
         }
-        if hasDoodle || hasNote {
-            if count <= 16 { return 25 }
-            if count <= 26 { return 21.5 }
-            return 18.5
+        if hasVisualTop || hasNote {
+            if count <= 16 { return 24.5 }
+            if count <= 26 { return 21 }
+            return 18
         }
         if count <= 14 { return 29 }
         if count <= 24 { return 25 }
@@ -342,7 +498,7 @@ public struct ShareCardView: View {
     }
 
     private var statementLineSpacing: CGFloat {
-        statementSize >= 24 ? 9 : 7
+        statementSize >= 24 ? 9 : 6.5
     }
 
     // MARK: 单纸面无框手写随感
@@ -364,10 +520,10 @@ public struct ShareCardView: View {
                     .foregroundStyle(theme.soft)
 
                 Text(noteToShow)
-                    .font(GrugFont.fixed(size: 13.5))
+                    .font(GrugFont.fixed(size: 13))
                     .tracking(0.2)
                     .foregroundStyle(theme.ink.opacity(0.88))
-                    .lineSpacing(4.5)
+                    .lineSpacing(4)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
             }
@@ -376,7 +532,7 @@ public struct ShareCardView: View {
         .padding(.top, 2)
     }
 
-    // MARK: 底部：手绘「小石记」印记 + 阿砾
+    // MARK: 底部：落款「小石记 M.d」+ 新版非拟人叠石
 
     private var bottomRow: some View {
         HStack(alignment: .bottom, spacing: 12) {
@@ -389,28 +545,22 @@ public struct ShareCardView: View {
                             theme.ink.opacity(0.35),
                             style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round)
                         )
-                    Text("砾")
+                    Text("石")
                         .font(GrugFont.fixed(size: 13))
                         .foregroundStyle(theme.paper)
                 }
                 .frame(width: 24, height: 24)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("小石记")
-                        .font(GrugFont.fixed(size: 14.5))
-                        .tracking(0.3)
-                        .foregroundStyle(theme.ink)
-                    Text("每天捡一块小石头")
-                        .font(GrugFont.fixed(size: 10.5))
-                        .tracking(0.2)
-                        .foregroundStyle(theme.soft)
-                }
+                Text(footerSignature)
+                    .font(GrugFont.fixed(size: 14.5).monospacedDigit())
+                    .tracking(0.3)
+                    .foregroundStyle(theme.ink)
             }
 
             Spacer(minLength: 0)
 
             Aliyi(
-                size: 50,
+                size: 48,
                 mood: .calm,
                 lineColor: theme.ink,
                 bodyColor: theme.ink.opacity(0.08),
@@ -418,6 +568,18 @@ public struct ShareCardView: View {
                 animated: false
             )
         }
+    }
+
+    /// 从 `2026 年 12 月 27 日` / `12 月 27 日` / `12.27` 提取简洁的 `M.d` 落款日期。
+    private static func compactStampDate(from dateLine: String) -> String? {
+        let digits = dateLine
+            .split { !$0.isNumber }
+            .compactMap { Int($0) }
+        guard digits.count >= 2 else { return nil }
+        let month = digits[digits.count - 2]
+        let day = digits[digits.count - 1]
+        guard (1...12).contains(month), (1...31).contains(day) else { return nil }
+        return "\(month).\(day)"
     }
 }
 
@@ -467,13 +629,15 @@ public struct ShareCardRenderer {
         content: ShareCardContent,
         theme: ShareCardTheme,
         showsDoodle: Bool,
-        showsNote: Bool
+        showsNote: Bool,
+        showsPhoto: Bool = true
     ) -> UIImage? {
         let view = ShareCardView(
             content: content,
             theme: theme,
             showsDoodle: showsDoodle,
-            showsNote: showsNote
+            showsNote: showsNote,
+            showsPhoto: showsPhoto
         )
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
@@ -488,15 +652,14 @@ public struct ShareCardRenderer {
 
 // MARK: - 预览
 
-#Preview("Grug 手写分享卡片 · 10 套纸面") {
+#Preview("Grug 手写分享卡片 · 11 套纸面") {
     ScrollView {
         VStack(spacing: 20) {
             ForEach(ShareCardTheme.allCases) { theme in
                 ShareCardView(
                     content: ShareCardContent(
                         wisdomText: "今天只捡一块小石头，捡完就够了。",
-                        themeTitle: "动手",
-                        dateLine: "2026 年 12 月 26 日",
+                        dateLine: "2026 年 12 月 27 日",
                         noteText: "下午把抽屉收拾了一下，心也跟着空了。",
                         drawing: PKDrawing()
                     ),

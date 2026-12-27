@@ -3,7 +3,8 @@
 //  小石记 · XiaoShiJi
 //
 //  Grug 招牌彩蛋欢迎页：打开即可在整张纯色纸面上随手涂鸦，
-//  上方手绘日出动效与手写欢迎语，底部双线手绘大按钮进入今日石头。
+//  四阶段编排入场动效（日出与纸面呼吸 → 手写标题与禅意叠石 → 逐段副文案 →
+//  画布引导与底部双线手绘大按钮），自动尊重系统「减弱动态效果」。
 //
 
 import SwiftUI
@@ -24,6 +25,14 @@ public struct GrugWelcomeView: View {
     @State private var canvasRevision: Int = 0
     @State private var hasStrokes: Bool = false
 
+    // 四阶段编排入场状态（严格尊重 accessibilityReduceMotion）
+    @State private var stageSunriseVisible: Bool = false
+    @State private var stageTitleVisible: Bool = false
+    @State private var stageSubtitleFirstVisible: Bool = false
+    @State private var stageSubtitleSecondVisible: Bool = false
+    @State private var stageActionVisible: Bool = false
+    @State private var paperBreathing: Bool = false
+
     public init(
         surface: PaperSurface = .paper,
         onEnter: @escaping @MainActor () -> Void
@@ -38,6 +47,21 @@ public struct GrugWelcomeView: View {
         ZStack {
             // 1. 纯色 Grug 纸面 + 轻纸粒
             PaperBackground(colorScheme: colorScheme, surface: surface)
+
+            // 纸面呼吸微光（阶段 1 随日出轻柔显现，Reduce Motion 下保持静谧常驻）
+            RadialGradient(
+                colors: [
+                    palette.seal.opacity(paperBreathing ? 0.08 : 0.03),
+                    palette.ink.opacity(paperBreathing ? 0.025 : 0.01),
+                    .clear
+                ],
+                center: .top,
+                startRadius: 16,
+                endRadius: 340
+            )
+            .ignoresSafeArea()
+            .opacity(stageSunriseVisible ? 1 : 0)
+            .allowsHitTesting(false)
 
             // 2. 全屏透明可画 PencilKit 画布（随纸墨单色马克笔，落笔即画）
             DoodleCanvas(
@@ -67,56 +91,91 @@ public struct GrugWelcomeView: View {
             .accessibilityLabel("欢迎页手绘涂鸦纸")
             .accessibilityHint("可以在整张空白纸面上用手指随手画几笔")
 
-            // 3. 前景日出动效、手写标题与空白涂鸦提示（不拦截空白区画画手势）
+            // 3. 前景日出动效、手写标题 + 叠石徽章、逐段副文案与空白涂鸦提示
+            //    （全程不拦截空白区画画手势）
             VStack(spacing: 0) {
-                Spacer(minLength: 42)
+                Spacer(minLength: 36)
 
+                // 阶段 1（0.0s）：手绘日出轻盈淡入放大 + 纸面呼吸感
                 GrugLottieView(
                     .sunrise,
                     loopMode: .loop,
                     tintColor: palette.ink
                 )
-                .frame(width: 150, height: 100)
-                .padding(.bottom, 12)
+                .frame(width: 176, height: 118)
+                .scaleEffect(stageSunriseVisible ? (paperBreathing ? 1.018 : 1.0) : 0.86)
+                .offset(y: stageSunriseVisible ? 0 : 12)
+                .opacity(stageSunriseVisible ? 1 : 0)
+                .padding(.bottom, 10)
 
-                Text("小石记")
-                    .grugText(.hero)
-                    .foregroundStyle(palette.ink)
+                // 阶段 2（0.35s）：手写大标题「小石记」+ 迷你禅意叠石 + 手绘下划线弹性浮现
+                VStack(spacing: 4) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text("小石记")
+                            .grugText(.hero)
+                            .foregroundStyle(palette.ink)
 
-                SketchUnderline(seed: 1.4)
-                    .stroke(
-                        palette.ink.opacity(0.45),
-                        style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
-                    )
-                    .frame(width: 84, height: 8)
-                    .padding(.top, 4)
-                    .padding(.bottom, 18)
+                        GrugLottieView(
+                            .buddyIdle,
+                            loopMode: .loop,
+                            tintColor: palette.ink
+                        )
+                        .frame(width: 38, height: 38)
+                        .offset(y: -2)
+                    }
 
-                Text("每天日出，捡一块小石头。\n读一句，随手画两笔。")
-                    .grugText(.body)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(palette.soft)
-                    .padding(.horizontal, 32)
+                    SketchUnderline(seed: 1.4)
+                        .trim(from: 0, to: stageTitleVisible ? 1 : 0)
+                        .stroke(
+                            palette.ink.opacity(0.46),
+                            style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
+                        )
+                        .frame(width: 108, height: 8)
+                }
+                .scaleEffect(stageTitleVisible ? 1.0 : 0.92)
+                .offset(y: stageTitleVisible ? 0 : 14)
+                .opacity(stageTitleVisible ? 1 : 0)
+                .padding(.bottom, 18)
 
-                Spacer(minLength: 24)
+                // 阶段 3（0.65s）：温柔克制的副文案逐段柔滑显现
+                VStack(spacing: 5) {
+                    Text("每天留一页安静的纸，")
+                        .grugText(.body)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(palette.soft)
+                        .offset(y: stageSubtitleFirstVisible ? 0 : 10)
+                        .opacity(stageSubtitleFirstVisible ? 1 : 0)
 
-                // 中部空白区涂鸦轻提示：落笔后安静淡出
+                    Text("读一句小话，贴几张照片，随手画两笔。")
+                        .grugText(.body)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(palette.soft)
+                        .offset(y: stageSubtitleSecondVisible ? 0 : 10)
+                        .opacity(stageSubtitleSecondVisible ? 1 : 0)
+                }
+                .padding(.horizontal, 28)
+
+                Spacer(minLength: 22)
+
+                // 阶段 4（0.95s）：中部空白区涂鸦轻提示丝滑浮现，落笔后安静淡出
                 VStack(spacing: 6) {
                     GrugLottieView(
                         .drawHint,
                         loopMode: .loop,
                         tintColor: palette.ink.opacity(0.68)
                     )
-                    .frame(width: 64, height: 64)
+                    .frame(width: 66, height: 66)
 
-                    Text("在这张纸上，先随便画两笔试试")
+                    Text("先在这张纸上，随便画两笔试试")
                         .grugText(.caption)
                         .foregroundStyle(palette.soft.opacity(0.88))
                 }
-                .opacity(hasStrokes ? 0 : 1)
-                .accessibilityHidden(hasStrokes)
+                .scaleEffect(stageActionVisible ? 1.0 : 0.94)
+                .offset(y: stageActionVisible ? 0 : 16)
+                .opacity(stageActionVisible && !hasStrokes ? 1 : 0)
+                .accessibilityHidden(hasStrokes || !stageActionVisible)
 
-                Spacer(minLength: 120)
+                Spacer(minLength: 112)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
@@ -152,14 +211,14 @@ public struct GrugWelcomeView: View {
                 .accessibilityHint("清空欢迎页上的涂鸦笔画")
             }
         }
-        // 5. 底部双线手绘大按钮
+        // 5. 阶段 4（0.95s）：底部双线手绘大按钮丝滑弹起
         .overlay(alignment: .bottom) {
             Button {
                 enterToday()
             } label: {
                 HStack(spacing: 10) {
-                    GrugIcon(.sun, size: 19, lineWidth: 1.7)
-                    Text("捡起今天这块石头")
+                    GrugIcon(.sunrise, size: 20, lineWidth: 1.7)
+                    Text("翻开今天这一页")
                         .grugText(.sectionTitle)
                 }
                 .foregroundStyle(palette.ink)
@@ -169,7 +228,7 @@ public struct GrugWelcomeView: View {
                 .background {
                     ZStack {
                         SketchFrame(wobble: 2.0, seed: 2.7)
-                            .fill(palette.card.opacity(0.90))
+                            .fill(palette.card.opacity(0.92))
                         SketchBorder(
                             color: palette.ink,
                             lineWidth: 1.9,
@@ -187,10 +246,76 @@ public struct GrugWelcomeView: View {
                 }
             }
             .buttonStyle(.grugPress)
+            .scaleEffect(stageActionVisible ? 1.0 : 0.94)
+            .offset(y: stageActionVisible ? 0 : 22)
+            .opacity(stageActionVisible ? 1 : 0)
             .padding(.horizontal, 28)
             .padding(.bottom, 28)
-            .accessibilityLabel("捡起今天这块石头")
-            .accessibilityHint("完成欢迎页并进入今日语录")
+            .accessibilityLabel("翻开今天这一页")
+            .accessibilityHint("完成欢迎页并翻开今天的手帐纸页")
+        }
+        .task(id: reduceMotion) {
+            await runEntranceChoreography()
+        }
+        .onDisappear {
+            paperBreathing = false
+        }
+    }
+
+    // MARK: - 四阶段入场编排
+
+    private func runEntranceChoreography() async {
+        if reduceMotion {
+            stageSunriseVisible = true
+            stageTitleVisible = true
+            stageSubtitleFirstVisible = true
+            stageSubtitleSecondVisible = true
+            stageActionVisible = true
+            paperBreathing = false
+            return
+        }
+
+        // 若已经完整展示（例如系统动态效果开关切换），只恢复纸面轻呼吸
+        if stageActionVisible {
+            withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
+                paperBreathing = true
+            }
+            return
+        }
+
+        // 阶段 1（0.00s）：手绘日出轻盈淡入放大 + 纸面呼吸感
+        withAnimation(.spring(response: 0.72, dampingFraction: 0.84)) {
+            stageSunriseVisible = true
+        }
+        withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
+            paperBreathing = true
+        }
+
+        // 阶段 2（0.35s）：手写大标题「小石记」+ 下划线 + 迷你叠石弹性浮现
+        try? await Task.sleep(for: .milliseconds(350))
+        guard !Task.isCancelled else { return }
+        withAnimation(.spring(response: 0.62, dampingFraction: 0.74)) {
+            stageTitleVisible = true
+        }
+
+        // 阶段 3（0.65s）：副文案逐段柔滑显现
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.46)) {
+            stageSubtitleFirstVisible = true
+        }
+
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.48)) {
+            stageSubtitleSecondVisible = true
+        }
+
+        // 阶段 4（0.95s）：底部双线手绘大按钮与画布轻提示丝滑弹起
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        withAnimation(.spring(response: 0.60, dampingFraction: 0.76)) {
+            stageActionVisible = true
         }
     }
 
