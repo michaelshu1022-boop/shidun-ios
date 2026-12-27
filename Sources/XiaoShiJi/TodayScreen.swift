@@ -66,6 +66,8 @@ struct TodayScreen: View {
     @State private var doodleSyncTask: Task<Void, Never>?
     @State private var activePhotoFilenames: [String] = []
     @State private var pickedPhotoItems: [PhotosPickerItem] = []
+    @State private var showPhotoLibraryPicker = false
+    @State private var showCameraPicker = false
     @State private var photoImportTask: Task<Void, Never>?
 
     // 弹窗
@@ -290,6 +292,24 @@ struct TodayScreen: View {
             }
             .environment(preferences)
         }
+        .photosPicker(
+            isPresented: $showPhotoLibraryPicker,
+            selection: $pickedPhotoItems,
+            maxSelectionCount: 6,
+            matching: .images
+        )
+        .fullScreenCover(isPresented: $showCameraPicker) {
+            CameraImagePicker(
+                onCapture: { capturedData in
+                    showCameraPicker = false
+                    addPhotoDataList([capturedData])
+                },
+                onCancel: {
+                    showCameraPicker = false
+                }
+            )
+            .ignoresSafeArea()
+        }
     }
 
     // MARK: - 1. 极简手绘顶栏（直觉顺手 + 慢节奏微动效）
@@ -371,18 +391,25 @@ struct TodayScreen: View {
                     .buttonStyle(.grugPress)
                     .accessibilityLabel("画好了，退出涂鸦")
                 } else {
-                    PhotosPicker(
-                        selection: $pickedPhotoItems,
-                        maxSelectionCount: 6,
-                        matching: .images
-                    ) {
+                    Menu {
+                        Button {
+                            openCameraForPhoto()
+                        } label: {
+                            Label("拍一张", systemImage: "camera")
+                        }
+
+                        Button {
+                            showPhotoLibraryPicker = true
+                        } label: {
+                            Label("从相册选", systemImage: "photo.on.rectangle")
+                        }
+                    } label: {
                         GrugIcon(.photo, size: 19, lineWidth: 1.65)
                             .foregroundStyle(palette.ink.opacity(0.86))
                             .frame(width: 42, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.grugPress)
-                    .accessibilityLabel("给这一天贴照片")
+                    .accessibilityLabel("拍照片或从相册选图贴进这一天")
                 }
 
                 // 最右侧固定：复刻 Grug 截图右上角手绘涂黑圆点，轻点展开 10 套纸色与每日提醒
@@ -1366,7 +1393,21 @@ struct TodayScreen: View {
         doodleSyncTask = nil
     }
 
-    // MARK: - 照片增删与排序
+    // MARK: - 照片增删、拍照与排序
+
+    private func openCameraForPhoto() {
+        if isEditingNote { commitNote() }
+        Task { @MainActor in
+            switch await CameraAccessHelper.requestAccessIfNeeded() {
+            case .authorized:
+                showCameraPicker = true
+            case .unavailable:
+                showToast("当前设备暂时打不开相机，试试从相册选图吧。", icon: .photo, isError: true)
+            case .denied:
+                showToast("请在系统设置里允许「小石记」使用相机，或从相册选图。", icon: .photo, isError: true)
+            }
+        }
+    }
 
     private func addPhotoDataList(_ dataList: [Data]) {
         guard !dataList.isEmpty else { return }

@@ -61,6 +61,8 @@
 	<false/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>把小石头上的那句话存成一张小卡片，放进你的相册里。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用手机即时拍一张眼前的小画面，贴进今天的小石头手帐里。</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 小石记</string>
 	<key>UIAppFonts</key>

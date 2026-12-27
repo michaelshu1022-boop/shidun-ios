@@ -23,6 +23,7 @@
 //    · 空态不占位遮挡涂鸦画布。
 //
 
+import AVFoundation
 import SwiftUI
 import PhotosUI
 import UIKit
@@ -196,6 +197,9 @@ public struct PhotoStackView: View {
                 loadedImages: loadedImages,
                 pickerItems: $pickerItems,
                 isLoadingPicker: isLoadingPicker,
+                onAddCameraPhoto: { capturedData in
+                    onAddPhotos([capturedData])
+                },
                 onRemovePhoto: { removed in
                     onRemovePhoto(removed)
                 }
@@ -2082,6 +2086,7 @@ private struct PhotoStackViewerSheet: View {
     let loadedImages: [String: UIImage]
     @Binding var pickerItems: [PhotosPickerItem]
     let isLoadingPicker: Bool
+    let onAddCameraPhoto: @MainActor (Data) -> Void
     let onRemovePhoto: @MainActor (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -2089,6 +2094,9 @@ private struct PhotoStackViewerSheet: View {
 
     @State private var selectedFilename: String = ""
     @State private var confirmingDelete = false
+    @State private var showPhotoLibraryPicker = false
+    @State private var showCameraPicker = false
+    @State private var cameraNotice: String?
 
     private var currentIndex: Int {
         filenames.firstIndex(of: selectedFilename) ?? 0
@@ -2105,6 +2113,31 @@ private struct PhotoStackViewerSheet: View {
 
             VStack(spacing: 16) {
                 topBar
+
+                if let cameraNotice {
+                    HStack(spacing: 8) {
+                        Text(cameraNotice)
+                            .grugText(.caption)
+                            .foregroundStyle(palette.ink)
+                        Spacer(minLength: 4)
+                        Button("知道了") {
+                            self.cameraNotice = nil
+                        }
+                        .font(GrugFont.micro)
+                        .foregroundStyle(palette.seal)
+                        .buttonStyle(.grugPress)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        SketchCardBackground(
+                            fill: palette.seal.opacity(0.10),
+                            border: palette.seal.opacity(0.35),
+                            lineWidth: 1.25,
+                            seed: 3.9
+                        )
+                    )
+                }
 
                 if filenames.isEmpty {
                     Spacer()
@@ -2143,6 +2176,38 @@ private struct PhotoStackViewerSheet: View {
                 dismiss()
             } else if !updated.contains(selectedFilename) {
                 selectedFilename = updated.first ?? ""
+            }
+        }
+        .photosPicker(
+            isPresented: $showPhotoLibraryPicker,
+            selection: $pickerItems,
+            maxSelectionCount: 6,
+            matching: .images
+        )
+        .fullScreenCover(isPresented: $showCameraPicker) {
+            CameraImagePicker(
+                onCapture: { capturedData in
+                    showCameraPicker = false
+                    onAddCameraPhoto(capturedData)
+                },
+                onCancel: {
+                    showCameraPicker = false
+                }
+            )
+            .ignoresSafeArea()
+        }
+    }
+
+    private func openCameraFromViewer() {
+        cameraNotice = nil
+        Task { @MainActor in
+            switch await CameraAccessHelper.requestAccessIfNeeded() {
+            case .authorized:
+                showCameraPicker = true
+            case .unavailable:
+                cameraNotice = "当前设备暂时打不开相机，试试从相册选图吧。"
+            case .denied:
+                cameraNotice = "请在系统设置里允许「小石记」使用相机，或从相册选图。"
             }
         }
     }
@@ -2311,11 +2376,19 @@ private struct PhotoStackViewerSheet: View {
                 )
             } else {
                 HStack(spacing: 10) {
-                    PhotosPicker(
-                        selection: $pickerItems,
-                        maxSelectionCount: 6,
-                        matching: .images
-                    ) {
+                    Menu {
+                        Button {
+                            openCameraFromViewer()
+                        } label: {
+                            Label("拍一张", systemImage: "camera")
+                        }
+
+                        Button {
+                            showPhotoLibraryPicker = true
+                        } label: {
+                            Label("从相册选", systemImage: "photo.on.rectangle")
+                        }
+                    } label: {
                         HStack(spacing: 6) {
                             if isLoadingPicker {
                                 GrugLottieView(.loading, loopMode: .loop, tintColor: palette.ink)
@@ -2339,8 +2412,7 @@ private struct PhotoStackViewerSheet: View {
                         )
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.grugPress)
-                    .accessibilityLabel("再添加照片到这一天")
+                    .accessibilityLabel("再拍一张或从相册选照片")
 
                     Spacer(minLength: 8)
 
@@ -2371,6 +2443,84 @@ private struct PhotoStackViewerSheet: View {
                     .accessibilityLabel("移除当前照片")
                 }
             }
+        }
+    }
+}
+
+// MARK: - 相机即时拍照支持（权限检查 + UIImagePickerController 封装）
+
+enum CameraAccessResult: Sendable {
+    case authorized
+    case unavailable
+    case denied
+}
+
+@MainActor
+enum CameraAccessHelper {
+    /// 检查设备相机可用性与权限状态，首次使用时弹出系统授权提示。
+    static func requestAccessIfNeeded() async -> CameraAccessResult {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            return .unavailable
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            return .authorized
+        case .notDetermined:
+            let granted = await AVCaptureDevice.requestAccess(for: .video)
+            return granted ? .authorized : .denied
+        case .denied, .restricted:
+            return .denied
+        @unknown default:
+            return .denied
+        }
+    }
+}
+
+@MainActor
+struct CameraImagePicker: UIViewControllerRepresentable {
+
+    var onCapture: @MainActor (Data) -> Void
+    var onCancel: @MainActor () -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.cameraCaptureMode = .photo
+        picker.allowsEditing = false
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        var parent: CameraImagePicker
+
+        init(parent: CameraImagePicker) {
+            self.parent = parent
+        }
+
+        func imagePickerController(
+            _ picker: UIImagePickerController,
+            didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
+        ) {
+            let capturedImage = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage)
+            if let data = capturedImage?.jpegData(compressionQuality: 0.92) {
+                parent.onCapture(data)
+            } else {
+                parent.onCancel()
+            }
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onCancel()
         }
     }
 }

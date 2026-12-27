@@ -466,13 +466,25 @@ def check_resources() -> None:
             "Theme.swift 缺少分享卡片要用的手绘层",
         )
 
-    # Info.plist：存相册的用途说明
+    # Info.plist：存相册与即时拍照的用途说明
     info = plistlib.loads((ROOT / "Resources" / "XiaoShiJi-Info.plist").read_bytes())
     photo_desc = info.get("NSPhotoLibraryAddUsageDescription", "")
     check(
         isinstance(photo_desc, str) and len(photo_desc.strip()) > 0,
         "Info.plist 有 NSPhotoLibraryAddUsageDescription 中文说明",
         "Info.plist 缺少 NSPhotoLibraryAddUsageDescription",
+    )
+    camera_desc = info.get("NSCameraUsageDescription", "")
+    check(
+        isinstance(camera_desc, str) and len(camera_desc.strip()) > 0 and any("\u4e00" <= ch <= "\u9fff" for ch in camera_desc),
+        "Info.plist 有 NSCameraUsageDescription 中文说明",
+        "Info.plist 缺少 NSCameraUsageDescription 中文说明",
+    )
+    photo_stack_src = (ui / "PhotoStackView.swift").read_text(encoding="utf-8")
+    check(
+        "struct CameraImagePicker" in photo_stack_src and "CameraImagePicker(" in today,
+        "PhotoStackView 与 TodayScreen 已接入 CameraImagePicker 即时拍照能力",
+        "PhotoStackView 或 TodayScreen 缺少 CameraImagePicker 即时拍照接入",
     )
     if isinstance(photo_desc, str) and photo_desc:
         has_chinese = any("\u4e00" <= ch <= "\u9fff" for ch in photo_desc)
