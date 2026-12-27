@@ -35,7 +35,11 @@ struct DoodleCanvas: UIViewRepresentable {
         let canvas = PKCanvasView()
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
-        canvas.isScrollEnabled = false
+        canvas.bounces = false
+        canvas.bouncesZoom = false
+        canvas.showsHorizontalScrollIndicator = false
+        canvas.showsVerticalScrollIndicator = false
+        lockCoordinateSpace(of: canvas)
         canvas.drawingPolicy = .anyInput
         canvas.delegate = context.coordinator
         canvas.drawingGestureRecognizer.isEnabled = isEditable
@@ -45,6 +49,7 @@ struct DoodleCanvas: UIViewRepresentable {
         canvas.drawing = initialDrawing
         context.coordinator.lastAppliedRevision = revision
         context.coordinator.isApplyingExternalUpdate = false
+        lockCoordinateSpace(of: canvas)
 
         let readyHandler = onReady
         Task { @MainActor in
@@ -63,9 +68,39 @@ struct DoodleCanvas: UIViewRepresentable {
             context.coordinator.isApplyingExternalUpdate = false
         }
 
+        lockCoordinateSpace(of: canvas)
         canvas.drawingGestureRecognizer.isEnabled = isEditable
         canvas.alpha = isEditable ? 1 : 0.65
         applyTool(to: canvas)
+    }
+
+    /// 锁定 `PKCanvasView` 滚动、缩放与安全区缩进，确保画布坐标系原点恒为 `(0, 0)`、比例恒为 `1.0`，
+    /// 与 `DoodlePreview(..., preserveCanvasCoordinates: true)` 保持 `0.0pt` 像素级重合。
+    private func lockCoordinateSpace(of canvas: PKCanvasView) {
+        if canvas.isScrollEnabled {
+            canvas.isScrollEnabled = false
+        }
+        if canvas.contentInsetAdjustmentBehavior != .never {
+            canvas.contentInsetAdjustmentBehavior = .never
+        }
+        if canvas.contentInset != .zero {
+            canvas.contentInset = .zero
+        }
+        if canvas.scrollIndicatorInsets != .zero {
+            canvas.scrollIndicatorInsets = .zero
+        }
+        if canvas.contentOffset != .zero {
+            canvas.contentOffset = .zero
+        }
+        if canvas.minimumZoomScale != 1.0 {
+            canvas.minimumZoomScale = 1.0
+        }
+        if canvas.maximumZoomScale != 1.0 {
+            canvas.maximumZoomScale = 1.0
+        }
+        if canvas.zoomScale != 1.0 {
+            canvas.zoomScale = 1.0
+        }
     }
 
     private func applyTool(to canvas: PKCanvasView) {
@@ -97,45 +132,229 @@ struct DoodleCanvas: UIViewRepresentable {
     }
 }
 
-/// 等比缩放的只读涂鸦预览：按实际笔画边界渲染，绝不裁切底部笔画；
-/// 支持按当前纸面主墨色单色渲染，保证在任意 Grug 彩色纸面上清晰可读。
+/// 只读涂鸦预览：
+/// - `preserveCanvasCoordinates == false`（默认）：按实际笔画边界裁剪并等比居中缩放，适配详情页/卡片缩略展示；
+/// - `preserveCanvasCoordinates == true`：按当前画布完整尺寸 `CGRect(origin: .zero, size: geo.size)` 1:1 像素覆盖，
+///   与 `PKCanvasView` 坐标完全锁定，切换涂鸦/摆图态零缩放、零位移；
+/// 内置轻量级 `@MainActor` 静态渲染缓存，避免父视图微动画或滚动重绘时反复在主线程光栅化。
 @MainActor
 struct DoodlePreview: View {
 
-    var drawing: PKDrawing
-    var tintColor: Color?
-    var padding: CGFloat = 10
+    let drawing: PKDrawing
+    var tintColor: Color? = nil
+    var padding: CGFloat = 12
+    var preserveCanvasCoordinates: Bool = false
+
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(
+        drawing: PKDrawing,
+        tintColor: Color? = nil,
+        padding: CGFloat = 12,
+        preserveCanvasCoordinates: Bool = false
+    ) {
+        self.drawing = drawing
+        self.tintColor = tintColor
+        self.padding = padding
+        self.preserveCanvasCoordinates = preserveCanvasCoordinates
+    }
 
     var body: some View {
         GeometryReader { geo in
             if let image = renderedImage(for: geo.size) {
-                Group {
-                    if let tintColor {
-                        Image(uiImage: image)
-                            .renderingMode(.template)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFit()
-                            .foregroundStyle(tintColor)
-                    } else {
-                        Image(uiImage: image)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFit()
-                    }
+                if preserveCanvasCoordinates {
+                    renderedImageView(image, scaledToFit: false)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                } else {
+                    renderedImageView(image, scaledToFit: true)
+                        .padding(padding)
+                        .frame(width: geo.size.width, height: geo.size.height)
                 }
-                .padding(padding)
-                .frame(width: geo.size.width, height: geo.size.height)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func renderedImageView(_ image: UIImage, scaledToFit: Bool) -> some View {
+        if let tintColor {
+            if scaledToFit {
+                Image(uiImage: image)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .foregroundStyle(tintColor)
+            } else {
+                Image(uiImage: image)
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .foregroundStyle(tintColor)
+            }
+        } else {
+            if scaledToFit {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            } else {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
             }
         }
     }
 
     private func renderedImage(for size: CGSize) -> UIImage? {
-        guard size.width > 2, size.height > 2, !drawing.strokes.isEmpty else { return nil }
+        guard size.width.isFinite, size.height.isFinite, !drawing.strokes.isEmpty else { return nil }
+        let traitScheme: ColorScheme? = tintColor == nil ? colorScheme : nil
+
+        if preserveCanvasCoordinates {
+            guard size.width > 1, size.height > 1 else { return nil }
+            let renderScale = displayScale > 0 ? displayScale : UIScreen.main.scale
+            return DoodlePreviewRenderCache.canvasLockedImage(
+                for: drawing,
+                canvasSize: size,
+                scale: renderScale,
+                traitScheme: traitScheme
+            )
+        }
+
+        guard size.width > 2, size.height > 2 else { return nil }
         let bounds = drawing.bounds
         guard bounds.width > 0.5, bounds.height > 0.5 else { return nil }
+        return DoodlePreviewRenderCache.fittedImage(
+            for: drawing,
+            bounds: bounds,
+            traitScheme: traitScheme
+        )
+    }
+}
+
+/// 轻量级 `@MainActor` 静态涂鸦光栅化缓存（LRU + 内存上限）：
+/// 以画布尺寸、比例、笔画指纹与 `PKDrawing` 值相等性共同校验，既避免主线程重复渲染，又确保笔迹更新立即可见。
+@MainActor
+private enum DoodlePreviewRenderCache {
+
+    private struct BoundsKey: Equatable {
+        let minX: Int
+        let minY: Int
+        let width: Int
+        let height: Int
+
+        init(_ rect: CGRect) {
+            if rect.isNull
+                || rect.isInfinite
+                || !rect.minX.isFinite
+                || !rect.minY.isFinite
+                || !rect.width.isFinite
+                || !rect.height.isFinite
+            {
+                self.minX = 0
+                self.minY = 0
+                self.width = 0
+                self.height = 0
+            } else {
+                self.minX = Int((rect.minX * 10).rounded())
+                self.minY = Int((rect.minY * 10).rounded())
+                self.width = Int((rect.width * 10).rounded())
+                self.height = Int((rect.height * 10).rounded())
+            }
+        }
+    }
+
+    private struct RenderSpec: Equatable {
+        let preserveCanvasCoordinates: Bool
+        let widthTenths: Int
+        let heightTenths: Int
+        let scaleTenths: Int
+        let traitScheme: ColorScheme?
+        let strokeCount: Int
+        let boundsKey: BoundsKey
+    }
+
+    private struct Entry {
+        let spec: RenderSpec
+        let drawing: PKDrawing
+        let image: UIImage
+        let estimatedBytes: Int
+    }
+
+    private static var entries: [Entry] = []
+    private static let maxEntries = 6
+    private static let maxTotalBytes = 24 * 1024 * 1024
+
+    static func canvasLockedImage(
+        for drawing: PKDrawing,
+        canvasSize: CGSize,
+        scale: CGFloat,
+        traitScheme: ColorScheme?
+    ) -> UIImage {
+        let safeScale = scale.isFinite && scale > 0 ? scale : UIScreen.main.scale
+        let spec = RenderSpec(
+            preserveCanvasCoordinates: true,
+            widthTenths: Int((canvasSize.width * 10).rounded()),
+            heightTenths: Int((canvasSize.height * 10).rounded()),
+            scaleTenths: Int((safeScale * 10).rounded()),
+            traitScheme: traitScheme,
+            strokeCount: drawing.strokes.count,
+            boundsKey: BoundsKey(drawing.bounds)
+        )
+        if let cached = lookup(spec: spec, drawing: drawing) {
+            return cached
+        }
+        let canvasRect = CGRect(origin: .zero, size: canvasSize)
+        let image = drawing.image(from: canvasRect, scale: safeScale)
+        store(spec: spec, drawing: drawing, image: image)
+        return image
+    }
+
+    static func fittedImage(
+        for drawing: PKDrawing,
+        bounds: CGRect,
+        traitScheme: ColorScheme?
+    ) -> UIImage {
+        let spec = RenderSpec(
+            preserveCanvasCoordinates: false,
+            widthTenths: 0,
+            heightTenths: 0,
+            scaleTenths: 20,
+            traitScheme: traitScheme,
+            strokeCount: drawing.strokes.count,
+            boundsKey: BoundsKey(bounds)
+        )
+        if let cached = lookup(spec: spec, drawing: drawing) {
+            return cached
+        }
         let insetBounds = bounds.insetBy(dx: -12, dy: -12)
-        return drawing.image(from: insetBounds, scale: 2.0)
+        let image = drawing.image(from: insetBounds, scale: 2.0)
+        store(spec: spec, drawing: drawing, image: image)
+        return image
+    }
+
+    private static func lookup(spec: RenderSpec, drawing: PKDrawing) -> UIImage? {
+        guard let index = entries.firstIndex(where: { $0.spec == spec && $0.drawing == drawing }) else {
+            return nil
+        }
+        let hit = entries.remove(at: index)
+        entries.append(hit)
+        return hit.image
+    }
+
+    private static func store(spec: RenderSpec, drawing: PKDrawing, image: UIImage) {
+        let pixelWidth = Int((image.size.width * image.scale).rounded())
+        let pixelHeight = Int((image.size.height * image.scale).rounded())
+        let bytes = max(pixelWidth * pixelHeight * 4, 1)
+
+        entries.removeAll { $0.spec == spec && $0.drawing == drawing }
+        entries.append(Entry(spec: spec, drawing: drawing, image: image, estimatedBytes: bytes))
+
+        var totalBytes = entries.reduce(0) { $0 + $1.estimatedBytes }
+        while entries.count > 1 && (entries.count > maxEntries || totalBytes > maxTotalBytes) {
+            let evicted = entries.removeFirst()
+            totalBytes -= evicted.estimatedBytes
+        }
     }
 }
 

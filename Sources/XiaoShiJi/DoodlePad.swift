@@ -79,25 +79,39 @@ struct DoodlePad: View {
     }
 
     private var inlineToolbarSpring: Animation {
-        .spring(response: 0.52, dampingFraction: 0.86)
+        .spring(response: 0.40, dampingFraction: 0.82)
+    }
+
+    private var inlineControlSpring: Animation {
+        .spring(response: 0.36, dampingFraction: 0.80)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: style == .inlineGrug ? 4 : 8) {
-            canvasStage
-            if isEditable && showsToolbar {
-                toolbarStrip
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .asymmetric(
-                                insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.97, anchor: .top)),
-                                removal: .opacity.combined(with: .scale(scale: 0.98, anchor: .top))
+        Group {
+            if style == .inlineGrug {
+                // inlineGrug 模式：视图严格锁定为 (0, 0, fullWidth, canvasHeight) 画布本身，
+                // 工具栏以 `.overlay(alignment: .bottomTrailing)` 浮于画布底缘上方，
+                // 确保 DoodleCanvas 与摆图态 DoodlePreview 保持 0.0pt 坐标系完全重合。
+                canvasStage
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    canvasStage
+                    if isEditable && showsToolbar {
+                        toolbarStrip
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .asymmetric(
+                                        insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.97, anchor: .top)),
+                                        removal: .opacity.combined(with: .scale(scale: 0.98, anchor: .top))
+                                    )
                             )
-                    )
+                    }
+                }
             }
         }
         .animation(reduceMotion ? .none : inlineToolbarSpring, value: showsToolbar)
+        .animation(reduceMotion ? .none : inlineControlSpring, value: drawing.strokes.isEmpty)
         .onAppear {
             width = preferences.penWidth
         }
@@ -110,7 +124,7 @@ struct DoodlePad: View {
         }
     }
 
-    // MARK: - 画布舞台（inlineGrug 大画布纯纸面，带极轻手绘可画边界提示）
+    // MARK: - 画布舞台（inlineGrug 大画布纯纸面，零内边距直落 0.0pt 坐标系 + 温柔手绘虚线边界）
 
     private var canvasStage: some View {
         ZStack {
@@ -164,27 +178,50 @@ struct DoodlePad: View {
                 )
                 .allowsHitTesting(false)
             } else if isEditable {
-                SketchFrame(wobble: 1.8, seed: 2.3)
+                // 温柔的手绘 SketchFrame 虚线描边：自然长短交替笔触节奏 + 柔和手写微颤，契合 Grug 手绘气质
+                SketchFrame(wobble: 2.4, seed: 2.3)
                     .stroke(
-                        palette.ink.opacity(0.15),
-                        style: StrokeStyle(lineWidth: 1.05, lineCap: .round, lineJoin: .round, dash: [5, 5])
+                        palette.ink.opacity(palette.isDark ? 0.22 : 0.16),
+                        style: StrokeStyle(
+                            lineWidth: 1.15,
+                            lineCap: .round,
+                            lineJoin: .round,
+                            dash: [7.5, 5.5, 3.5, 6.0]
+                        )
                     )
-                    .padding(1)
+                    .padding(2.5)
                     .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .bottomTrailing) {
             if style == .inlineGrug && isEditable {
-                inlineCanvasControls
-                    .padding(.trailing, 2)
-                    .padding(.bottom, 2)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if showsToolbar {
+                        toolbarStrip
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .asymmetric(
+                                        insertion: .move(edge: .bottom)
+                                            .combined(with: .opacity)
+                                            .combined(with: .scale(scale: 0.94, anchor: .bottomTrailing)),
+                                        removal: .opacity
+                                            .combined(with: .scale(scale: 0.95, anchor: .bottomTrailing))
+                                    )
+                            )
+                    }
+
+                    inlineCanvasControls
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 4)
             }
         }
     }
 
     /// Grug 直画画布右下角极轻悬浮钮：柔和纸面托底，叠加在照片周围也清晰易点（触控热区 44×44pt）。
     private var inlineCanvasControls: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             if !drawing.strokes.isEmpty && !showsToolbar {
                 Button {
                     clearCanvas()
@@ -194,23 +231,23 @@ struct DoodlePad: View {
                 } label: {
                     ZStack {
                         SketchFrame(wobble: 1.3, seed: 3.1)
-                            .fill(palette.background.opacity(0.86))
+                            .fill(palette.background.opacity(0.88))
                             .frame(width: 34, height: 34)
                         SketchFrame(wobble: 1.3, seed: 3.1)
                             .stroke(
-                                palette.ink.opacity(0.22),
+                                palette.ink.opacity(0.24),
                                 style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round)
                             )
                             .frame(width: 34, height: 34)
                         GrugIcon(.trash, size: 15, lineWidth: 1.55)
-                            .foregroundStyle(palette.soft.opacity(0.82))
+                            .foregroundStyle(palette.soft.opacity(0.84))
                     }
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
                 .accessibilityLabel("清空画布")
-                .transition(.opacity)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.88)))
             }
 
             Button {
@@ -227,18 +264,19 @@ struct DoodlePad: View {
             } label: {
                 ZStack {
                     SketchFrame(wobble: 1.4, seed: 1.9)
-                        .fill(palette.background.opacity(0.88))
+                        .fill(palette.background.opacity(0.90))
                         .frame(width: 36, height: 36)
                     SketchFrame(wobble: 1.4, seed: 1.9)
                         .stroke(
-                            showsToolbar ? palette.seal.opacity(0.72) : palette.ink.opacity(0.30),
+                            showsToolbar ? palette.seal.opacity(0.74) : palette.ink.opacity(0.30),
                             style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
                         )
                         .frame(width: 36, height: 36)
                     GrugIcon(showsToolbar ? .chevronUp : tool.grugIcon, size: 15, lineWidth: 1.65)
+                        .rotationEffect(.degrees(showsToolbar ? 180 : 0))
                         .foregroundStyle(showsToolbar ? palette.seal : palette.ink.opacity(0.84))
                 }
-                .shadow(color: palette.ink.opacity(palette.isDark ? 0.20 : 0.07), radius: 5, y: 2)
+                .shadow(color: palette.ink.opacity(palette.isDark ? 0.22 : 0.08), radius: 5, y: 2)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -256,6 +294,10 @@ struct DoodlePad: View {
                     ForEach(PenTool.allCases) { item in
                         toolChip(item)
                     }
+                    Capsule()
+                        .fill(palette.ink.opacity(0.14))
+                        .frame(width: 1.2, height: 18)
+                        .padding(.horizontal, 2)
                     ForEach(PenWidth.allCases) { item in
                         widthChip(item)
                     }
@@ -264,7 +306,7 @@ struct DoodlePad: View {
                 .padding(.vertical, 1)
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: 2) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
                         ForEach(DoodleInk.allCases) { item in
@@ -274,14 +316,21 @@ struct DoodlePad: View {
                     .padding(.horizontal, 2)
                 }
 
-                iconButton("撤销", icon: .undo, enabled: undoAvailable) {
-                    performUndo()
-                }
-                iconButton("重做", icon: .redo, enabled: redoAvailable) {
-                    performRedo()
-                }
-                iconButton("清空", icon: .trash, enabled: !drawing.strokes.isEmpty) {
-                    clearCanvas()
+                Capsule()
+                    .fill(palette.ink.opacity(0.14))
+                    .frame(width: 1.2, height: 18)
+                    .padding(.horizontal, 2)
+
+                HStack(spacing: 0) {
+                    iconButton("撤销", icon: .undo, enabled: undoAvailable) {
+                        performUndo()
+                    }
+                    iconButton("重做", icon: .redo, enabled: redoAvailable) {
+                        performRedo()
+                    }
+                    iconButton("清空", icon: .trash, enabled: !drawing.strokes.isEmpty) {
+                        clearCanvas()
+                    }
                 }
             }
 
@@ -305,17 +354,17 @@ struct DoodlePad: View {
                 }
             }
         }
-        .padding(.horizontal, style == .inlineGrug ? 6 : 0)
-        .padding(.vertical, style == .inlineGrug ? 4 : 2)
+        .padding(.horizontal, style == .inlineGrug ? 8 : 0)
+        .padding(.vertical, style == .inlineGrug ? 6 : 2)
         .background {
             if style == .inlineGrug {
                 SketchCardBackground(
-                    fill: palette.background.opacity(0.92),
-                    border: palette.ink.opacity(0.20),
+                    fill: palette.background.opacity(0.95),
+                    border: palette.ink.opacity(0.22),
                     lineWidth: 1.25,
                     seed: 5.4
                 )
-                .shadow(color: palette.ink.opacity(palette.isDark ? 0.22 : 0.06), radius: 6, y: 2)
+                .shadow(color: palette.ink.opacity(palette.isDark ? 0.26 : 0.09), radius: 8, y: 3)
             }
         }
     }

@@ -29,10 +29,13 @@ struct TodayScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Namespace private var stripNamespace
+
     @State private var daily = DailyWisdom(calendar: .autoupdatingCurrent)
     @State private var selectedDate: Date = Calendar.autoupdatingCurrent.startOfDay(for: Date())
     @State private var activeRecord: WisdomRecord?
     @State private var lastLoadedDayNumber: Int?
+    @State private var pageDirection: Int = 1
 
     // 语音朗读与轻提示
     @State private var speaker = GrugQuoteSpeaker()
@@ -60,6 +63,7 @@ struct TodayScreen: View {
     @State private var doodleRevision = 0
     @State private var doodleUndoTrigger = 0
     @State private var canUndoDoodle = false
+    @State private var doodleSyncTask: Task<Void, Never>?
     @State private var activePhotoFilenames: [String] = []
     @State private var pickedPhotoItems: [PhotosPickerItem] = []
     @State private var photoImportTask: Task<Void, Never>?
@@ -72,20 +76,40 @@ struct TodayScreen: View {
     @State private var pendingReplayWelcome = false
     @State private var reminderScheduler = ReminderScheduler()
 
-    // 底部近 30 天横向手绘日历条数据
+    // 底部近 30 天横向手绘日历条数据与轻弹反馈状态
     @State private var recentStrip: [CalendarStripDay] = []
+    @State private var stripPulseDay: Int?
+    @State private var stripPulseTask: Task<Void, Never>?
 
-    /// 舒缓全局动效节奏
+    /// 底部日期条与翻页统一舒缓弹性弹簧
+    private var stripSwitchSpring: Animation {
+        .spring(response: 0.48, dampingFraction: 0.78)
+    }
+
+    /// 涂鸦 / 摆图双态轻盈切换弹簧
+    private var stageModeSpring: Animation {
+        .spring(response: 0.36, dampingFraction: 0.84)
+    }
+
+    /// 舒缓面板展开动效节奏
     private var slowPanelSpring: Animation {
         .spring(response: 0.62, dampingFraction: 0.84)
     }
 
-    private var dateSwitchAnimation: Animation {
-        .easeInOut(duration: 0.58)
-    }
-
     private var surfaceSwitchAnimation: Animation {
         .easeInOut(duration: 0.55)
+    }
+
+    /// 像轻轻翻动纸质手帐的方向性翻页过渡（尊重系统减弱动态效果）
+    private var pageFlipTransition: AnyTransition {
+        if reduceMotion {
+            return .opacity
+        }
+        let horizontalShift = CGFloat(pageDirection) * 16
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(x: horizontalShift)),
+            removal: .opacity.combined(with: .offset(x: -horizontalShift))
+        )
     }
 
     private var palette: SurfacePalette {
@@ -109,10 +133,6 @@ struct TodayScreen: View {
             return found
         }
         return daily.wisdom(on: selectedDate)
-    }
-
-    private var activeStatementIdentity: String {
-        "day-\(activeDayNumber)-\(activeWisdom.id)"
     }
 
     private var hasDoodle: Bool {
@@ -165,11 +185,18 @@ struct TodayScreen: View {
                             errorBanner(errorText)
                         }
 
-                        // 上半屏：自适应宽敞大画布（涂鸦 + 物理照片统一开放手帐舞台）
-                        creativeStage(stageHeight: stageHeight)
+                        // 主画布 + 语录随感页：随日期切换轻柔方向性翻页，无纵向跳动
+                        ZStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 18) {
+                                // 上半屏：自适应宽敞大画布（涂鸦 + 物理照片统一开放手帐舞台）
+                                creativeStage(stageHeight: stageHeight)
 
-                        // 中部：纯净手写每日一句 + 极简落款「小石记 M.d」+ 无框手写随感
-                        wisdomAndNoteBlock
+                                // 中部：纯净手写每日一句 + 极简落款「小石记 M.d」+ 无框手写随感
+                                wisdomAndNoteBlock
+                            }
+                            .id(activeDayNumber)
+                            .transition(pageFlipTransition)
+                        }
                     }
                     .padding(.horizontal, Metrics.pagePadding)
                     .padding(.top, 6)
@@ -214,6 +241,7 @@ struct TodayScreen: View {
             await syncRemindersIfEnabled()
         }
         .onDisappear {
+            flushPendingDoodleSyncIfNeeded()
             cancelTransientTasks()
             speaker.stop()
         }
@@ -221,6 +249,8 @@ struct TodayScreen: View {
             if newPhase == .active {
                 handleForegroundRefresh()
                 Task { await syncRemindersIfEnabled() }
+            } else {
+                flushPendingDoodleSyncIfNeeded()
             }
         }
         .onChange(of: pickedPhotoItems) { _, newItems in
@@ -302,6 +332,8 @@ struct TodayScreen: View {
                     Text("小石记")
                         .font(GrugFont.sectionTitle)
                         .foregroundStyle(palette.ink)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     GrugLottieView(
                         .buddyIdle,
@@ -315,6 +347,8 @@ struct TodayScreen: View {
                     if !isViewingToday {
                         Text("回今天")
                             .font(GrugFont.micro)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(palette.soft.opacity(0.86))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
@@ -554,7 +588,7 @@ struct TodayScreen: View {
                     .zIndex(0)
             }
 
-            // 底层涂鸦与空白纸面点按开画层（摆图态呈现单色笔迹；点照片外的空白纸面直接进入涂鸦态）
+            // 底层涂鸦与空白纸面点按开画层（摆图态呈现 1:1 像素锁定单色笔迹；点照片外的空白纸面直接进入涂鸦态）
             if !isDoodling && (hasDoodle || hasPhotos) {
                 doodleBackdropLayer(stageHeight: stageHeight)
                     .transition(.opacity)
@@ -597,11 +631,7 @@ struct TodayScreen: View {
                         activeDrawing = newDrawing
                         let repo = WisdomRepository(context: modelContext, daily: daily)
                         repo.setDoodle(newDrawing, on: record)
-                        repo.syncCalendarIndex()
-                        if record.dayNumber == todayDayNumber {
-                            WidgetDoodleCache.sync(drawing: newDrawing, dayNumber: record.dayNumber)
-                        }
-                        reloadHistoryStrip()
+                        scheduleDoodleSideEffectsSync(dayNumber: record.dayNumber)
                     },
                     onUndoStateChange: { canUndo in
                         canUndoDoodle = canUndo
@@ -648,7 +678,7 @@ struct TodayScreen: View {
 
     /// 舞台底部极简 Grug 手绘双态切换胶囊：`涂鸦` | `摆图`（无照片涂鸦时右侧显示 `完成`），一眼明确当前手势语义。
     private var stageModeCapsule: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 3) {
             stageModeSegment(
                 title: "涂鸦",
                 icon: .pen,
@@ -677,10 +707,12 @@ struct TodayScreen: View {
                 }
             }
         }
-        .padding(3)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+        .fixedSize(horizontal: true, vertical: false)
         .background(
             SketchFrame(wobble: 1.35, seed: 3.7)
-                .fill(palette.background.opacity(0.88))
+                .fill(palette.background.opacity(0.90))
         )
         .overlay(
             SketchFrame(wobble: 1.35, seed: 3.7)
@@ -707,13 +739,16 @@ struct TodayScreen: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 GrugIcon(icon, size: 12.5, lineWidth: 1.65)
                 Text(title)
                     .font(GrugFont.micro)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(isSelected ? palette.ink : palette.soft.opacity(0.82))
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 11)
             .frame(minHeight: 30)
             .background {
                 if isSelected {
@@ -726,6 +761,7 @@ struct TodayScreen: View {
                                     style: StrokeStyle(lineWidth: 1.45, lineCap: .round, lineJoin: .round)
                                 )
                         )
+                        .matchedGeometryEffect(id: "stageModeActivePill-\(activeDayNumber)", in: stripNamespace)
                 }
             }
             .frame(minWidth: 44, minHeight: 34)
@@ -737,7 +773,7 @@ struct TodayScreen: View {
     }
 
     private func doodleBackdropLayer(stageHeight: CGFloat) -> some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -745,8 +781,15 @@ struct TodayScreen: View {
                 }
 
             if hasDoodle {
-                DoodlePreview(drawing: activeDrawing, tintColor: palette.ink, padding: 8)
-                    .allowsHitTesting(false)
+                DoodlePreview(
+                    drawing: activeDrawing,
+                    tintColor: palette.ink,
+                    padding: 0,
+                    preserveCanvasCoordinates: true
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: stageHeight)
+                .allowsHitTesting(false)
             }
         }
         .frame(maxWidth: .infinity)
@@ -784,13 +827,16 @@ struct TodayScreen: View {
 
     private func enterDoodling() {
         if isEditingNote { commitNote() }
-        isDraggingPhoto = false
-        canUndoDoodle = false
-        if reduceMotion {
+        let apply = {
+            isDraggingPhoto = false
+            canUndoDoodle = false
             isDoodling = true
+        }
+        if reduceMotion {
+            apply()
         } else {
-            withAnimation(slowPanelSpring) {
-                isDoodling = true
+            withAnimation(stageModeSpring) {
+                apply()
             }
         }
         if preferences.hapticsEnabled {
@@ -799,12 +845,18 @@ struct TodayScreen: View {
     }
 
     private func finishDoodling() {
-        isDraggingPhoto = false
-        if reduceMotion {
+        doodleSyncTask?.cancel()
+        doodleSyncTask = nil
+
+        let apply = {
+            isDraggingPhoto = false
             isDoodling = false
+        }
+        if reduceMotion {
+            apply()
         } else {
-            withAnimation(slowPanelSpring) {
-                isDoodling = false
+            withAnimation(stageModeSpring) {
+                apply()
             }
         }
 
@@ -847,16 +899,7 @@ struct TodayScreen: View {
                 .contentShape(Rectangle())
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityHint("长按可抄下来、听朗读或做成分享卡片")
-                .id(activeStatementIdentity)
                 .contentTransition(.opacity)
-                .transition(
-                    reduceMotion
-                        ? .opacity
-                        : .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: 6)),
-                            removal: .opacity.combined(with: .offset(y: -5))
-                        )
-                )
                 .contextMenu {
                     Button {
                         copyActiveWisdom()
@@ -907,8 +950,6 @@ struct TodayScreen: View {
                 .font(GrugFont.caption)
                 .foregroundStyle(palette.soft.opacity(0.88))
                 .rotationEffect(.degrees(Self.dateTiltDegrees(forDayNumber: activeDayNumber) * 0.7))
-                .id("sig-\(activeDayNumber)")
-                .transition(.opacity)
 
             // 极简无框手写随感区
             noteSection
@@ -992,12 +1033,12 @@ struct TodayScreen: View {
         noteFocused = false
     }
 
-    // MARK: - 4. 底部 Menu Bar = Grug 横向手绘日历条（每日随机手绘小图标 + 纯手写日期数字）
+    // MARK: - 4. 底部 Menu Bar = Grug 横向手绘日历条（流体波浪框滑移 + 每日随机手绘小图标 + 纯手写日期数字）
 
     private var bottomCalendarBar: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .bottom, spacing: 14) {
+                HStack(alignment: .bottom, spacing: 12) {
                     // 最左侧起点：手绘月历入口
                     Button {
                         openCalendarSheet()
@@ -1008,9 +1049,11 @@ struct TodayScreen: View {
                                 .frame(width: 38, height: 38)
                             Text("全部")
                                 .font(GrugFont.micro)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(palette.soft.opacity(0.86))
                         }
-                        .frame(minWidth: 44, minHeight: 74)
+                        .frame(width: 46, height: 82)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.grugPress)
@@ -1027,9 +1070,13 @@ struct TodayScreen: View {
                     tomorrowWaitingSlot
                         .id("tomorrow-slot")
                 }
-                .animation(reduceMotion ? .none : slowPanelSpring, value: activeDayNumber)
+                .animation(reduceMotion ? .none : stripSwitchSpring, value: activeDayNumber)
+                .animation(
+                    reduceMotion ? .none : .spring(response: 0.36, dampingFraction: 0.62),
+                    value: stripPulseDay
+                )
                 .padding(.horizontal, Metrics.pagePadding)
-                .padding(.top, 10)
+                .padding(.top, 12)
                 .padding(.bottom, 8)
             }
             .onAppear {
@@ -1039,13 +1086,19 @@ struct TodayScreen: View {
                 if reduceMotion {
                     proxy.scrollTo(newDay, anchor: .center)
                 } else {
-                    withAnimation(slowPanelSpring) {
+                    withAnimation(stripSwitchSpring) {
                         proxy.scrollTo(newDay, anchor: .center)
                     }
                 }
             }
             .onChange(of: recentStrip.count) { _, _ in
-                proxy.scrollTo(activeDayNumber, anchor: .center)
+                if reduceMotion {
+                    proxy.scrollTo(activeDayNumber, anchor: .center)
+                } else {
+                    withAnimation(stripSwitchSpring) {
+                        proxy.scrollTo(activeDayNumber, anchor: .center)
+                    }
+                }
             }
         }
         .background(
@@ -1065,50 +1118,19 @@ struct TodayScreen: View {
         .accessibilityLabel("底部手绘日历条")
     }
 
-    @ViewBuilder
     private func calendarBarItem(_ item: CalendarStripDay) -> some View {
         let isSelected = item.dayNumber == activeDayNumber
+        let isPulsing = !reduceMotion && stripPulseDay == item.dayNumber
 
-        if isSelected {
-            // 核心视觉焦点：高竖不规则波浪手绘框（54×82pt）+ 居中分享箭头 + 底部手绘微笑弧线
-            Button {
+        return Button {
+            if isSelected {
                 openShareSheet()
-            } label: {
-                ZStack {
-                    SketchWavyCapsule()
-                        .fill(palette.background.opacity(0.35))
-
-                    SketchWavyCapsule()
-                        .stroke(
-                            palette.ink,
-                            style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round)
-                        )
-
-                    VStack(spacing: 11) {
-                        GrugIcon(.share, size: 21, lineWidth: 2.0)
-                            .foregroundStyle(palette.ink)
-
-                        SketchSmileArcShape()
-                            .stroke(
-                                palette.ink.opacity(0.92),
-                                style: StrokeStyle(lineWidth: 1.9, lineCap: .round)
-                            )
-                            .frame(width: 24, height: 8)
-                    }
-                    .padding(.top, 2)
-                }
-                .frame(width: 54, height: 82)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.grugPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.90).combined(with: .opacity))
-            .accessibilityLabel("\(DateLabels.day(item.date))，当前选中，轻点做成分享卡片")
-            .accessibilityAddTraits(.isSelected)
-        } else {
-            // 历史日期项：每日随机不重样手绘小图标 + 内容实心小墨点 + 微倾纯手写 M.d 日期
-            Button {
+            } else {
                 selectJournalDate(item.date)
-            } label: {
+            }
+        } label: {
+            ZStack {
+                // 未选中态：每日随机不重样手绘小图标 + 内容实心小墨点 + 微倾纯手写 M.d 日期
                 VStack(spacing: 6) {
                     ZStack(alignment: .topTrailing) {
                         GrugDailyDoodleIcon(dayNumber: item.dayNumber, size: 20, lineWidth: 1.65)
@@ -1128,17 +1150,62 @@ struct TodayScreen: View {
 
                     Text(Self.dotDate(item.date))
                         .font(GrugFont.micro)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(
                             palette.ink.opacity(item.hasAnyContent ? 0.88 : 0.64)
                         )
                         .rotationEffect(.degrees(Self.dateTiltDegrees(forDayNumber: item.dayNumber)))
                 }
-                .frame(minWidth: 44, minHeight: 74)
-                .contentShape(Rectangle())
+                .scaleEffect(isSelected ? 0.76 : 1.0)
+                .opacity(isSelected ? 0 : 1)
+                .allowsHitTesting(false)
+
+                // 选中态：居中分享箭头 + 底部手绘微笑弧线
+                VStack(spacing: 11) {
+                    GrugIcon(.share, size: 21, lineWidth: 2.0)
+                        .foregroundStyle(palette.ink)
+
+                    SketchSmileArcShape()
+                        .stroke(
+                            palette.ink.opacity(0.92),
+                            style: StrokeStyle(lineWidth: 1.9, lineCap: .round)
+                        )
+                        .frame(width: 24, height: 8)
+                }
+                .padding(.top, 2)
+                .scaleEffect(isSelected ? (isPulsing ? 1.07 : 1.0) : 0.72)
+                .opacity(isSelected ? 1 : 0)
+                .allowsHitTesting(false)
             }
-            .buttonStyle(.grugPress)
-            .accessibilityLabel("\(DateLabels.day(item.date))\(item.hasAnyContent ? "，留有手帐记录" : "")")
+            .frame(width: isSelected ? 54 : 46, height: 82)
+            .background {
+                if isSelected {
+                    ZStack {
+                        SketchWavyCapsule()
+                            .fill(palette.background.opacity(0.38))
+
+                        SketchWavyCapsule()
+                            .stroke(
+                                palette.ink,
+                                style: StrokeStyle(lineWidth: 2.1, lineCap: .round, lineJoin: .round)
+                            )
+                    }
+                    .matchedGeometryEffect(id: "activeDayCapsule", in: stripNamespace)
+                    .scaleEffect(isPulsing ? 1.045 : 1.0)
+                }
+            }
+            .offset(y: isSelected && !reduceMotion ? (isPulsing ? -3.0 : -1.0) : 0)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.grugPress)
+        .zIndex(isSelected ? 1 : 0)
+        .accessibilityLabel(
+            isSelected
+                ? "\(DateLabels.day(item.date))，当前选中，轻点做成分享卡片"
+                : "\(DateLabels.day(item.date))\(item.hasAnyContent ? "，留有手帐记录" : "")"
+        )
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var tomorrowWaitingSlot: some View {
@@ -1164,7 +1231,7 @@ struct TodayScreen: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(palette.soft.opacity(0.82))
             }
-            .frame(minWidth: 48, minHeight: 78)
+            .frame(minWidth: 48, minHeight: 82)
             .contentShape(Rectangle())
         }
         .buttonStyle(.grugPress)
@@ -1191,6 +1258,7 @@ struct TodayScreen: View {
     // MARK: - 交互动作
 
     private func openCalendarSheet() {
+        flushPendingDoodleSyncIfNeeded()
         if isEditingNote { commitNote() }
         isDoodling = false
         isDraggingPhoto = false
@@ -1208,6 +1276,7 @@ struct TodayScreen: View {
     }
 
     private func openShareSheet() {
+        flushPendingDoodleSyncIfNeeded()
         if isEditingNote { commitNote() }
         isDoodling = false
         isDraggingPhoto = false
@@ -1266,6 +1335,46 @@ struct TodayScreen: View {
         }
     }
 
+    private func scheduleDoodleSideEffectsSync(dayNumber: Int) {
+        doodleSyncTask?.cancel()
+        doodleSyncTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            doodleSyncTask = nil
+            let repo = WisdomRepository(context: modelContext, daily: daily)
+            repo.syncCalendarIndex()
+            if dayNumber == activeDayNumber && dayNumber == todayDayNumber {
+                WidgetDoodleCache.sync(drawing: activeDrawing, dayNumber: dayNumber)
+            }
+            reloadHistoryStrip()
+        }
+    }
+
+    private func flushPendingDoodleSyncIfNeeded() {
+        guard doodleSyncTask != nil else { return }
+        doodleSyncTask?.cancel()
+        doodleSyncTask = nil
+        let repo = WisdomRepository(context: modelContext, daily: daily)
+        repo.syncCalendarIndex()
+        if isViewingToday {
+            WidgetDoodleCache.sync(drawing: activeDrawing, dayNumber: activeDayNumber)
+        }
+        reloadHistoryStrip()
+    }
+
+    private func scheduleStripPulseRelease(for dayNumber: Int) {
+        stripPulseTask?.cancel()
+        stripPulseTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(140))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.62)) {
+                if stripPulseDay == dayNumber {
+                    stripPulseDay = nil
+                }
+            }
+        }
+    }
+
     private func cancelTransientTasks() {
         toastTask?.cancel()
         toastTask = nil
@@ -1273,6 +1382,10 @@ struct TodayScreen: View {
         stageSparkleTask = nil
         photoImportTask?.cancel()
         photoImportTask = nil
+        stripPulseTask?.cancel()
+        stripPulseTask = nil
+        doodleSyncTask?.cancel()
+        doodleSyncTask = nil
     }
 
     // MARK: - 照片增删与排序
@@ -1400,12 +1513,17 @@ struct TodayScreen: View {
         // 不允许选未来日期
         let clamped = normalized > todayStart ? todayStart : normalized
         let targetDayNumber = daily.dayNumber(of: clamped)
+        let previousDayNumber = activeDayNumber
 
+        if targetDayNumber == previousDayNumber && lastLoadedDayNumber != nil && !logIfToday {
+            if isEditingNote { commitNote() }
+            if isDoodling { finishDoodling() }
+            return
+        }
+
+        flushPendingDoodleSyncIfNeeded()
         if isEditingNote { commitNote() }
         if speaker.isSpeaking { speaker.stop() }
-        isDoodling = false
-        isDraggingPhoto = false
-        canUndoDoodle = false
 
         let repo = WisdomRepository(context: modelContext, daily: daily)
         let fetchedRecord: WisdomRecord?
@@ -1423,7 +1541,27 @@ struct TodayScreen: View {
         let nextPhotos = fetchedRecord?.photoFilenames ?? []
         let nextNote = fetchedRecord?.noteText ?? ""
 
+        let needsStripReload = recentStrip.isEmpty
+            || !recentStrip.contains(where: { $0.dayNumber == targetDayNumber })
+            || (recentStrip.count > 30 && targetDayNumber != recentStrip.first?.dayNumber)
+        let refreshedStrip = needsStripReload
+            ? buildHistoryStrip(
+                activeDay: targetDayNumber,
+                activeDate: clamped,
+                activeRecordOverride: fetchedRecord
+            )
+            : nil
+
+        // 先确定翻页方向（切向更新日期 +1，切向更早日期 -1），再统一驱动弹簧转场
+        if targetDayNumber != previousDayNumber {
+            pageDirection = targetDayNumber > previousDayNumber ? 1 : -1
+        }
+
+        let shouldAnimate = animated && !reduceMotion
         let update = {
+            if isDoodling { isDoodling = false }
+            if isDraggingPhoto { isDraggingPhoto = false }
+            if canUndoDoodle { canUndoDoodle = false }
             selectedDate = clamped
             activeRecord = fetchedRecord
             activeDrawing = nextDrawing
@@ -1431,29 +1569,55 @@ struct TodayScreen: View {
             activePhotoFilenames = nextPhotos
             noteDraft = nextNote
             errorText = nil
-        }
-
-        if !animated || reduceMotion {
-            update()
-        } else {
-            withAnimation(dateSwitchAnimation) {
-                update()
+            if let refreshedStrip, refreshedStrip != recentStrip {
+                recentStrip = refreshedStrip
+            }
+            if shouldAnimate {
+                stripPulseDay = targetDayNumber
+            } else {
+                stripPulseDay = nil
             }
         }
 
+        if shouldAnimate {
+            withAnimation(stripSwitchSpring) {
+                update()
+            }
+            scheduleStripPulseRelease(for: targetDayNumber)
+        } else {
+            update()
+        }
+
         if preferences.hapticsEnabled && animated {
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            let feedback = UISelectionFeedbackGenerator()
+            feedback.prepare()
+            feedback.selectionChanged()
         }
 
-        if targetDayNumber == todayDayNumber {
-            WidgetPhotoCache.sync(filenames: nextPhotos, dayNumber: targetDayNumber)
+        if logIfToday {
+            if targetDayNumber == todayDayNumber {
+                WidgetPhotoCache.sync(filenames: nextPhotos, dayNumber: targetDayNumber)
+            }
+            repo.syncCalendarIndex()
         }
-
-        repo.syncCalendarIndex()
-        reloadHistoryStrip()
     }
 
     private func reloadHistoryStrip() {
+        let items = buildHistoryStrip(
+            activeDay: activeDayNumber,
+            activeDate: selectedDate,
+            activeRecordOverride: activeRecord
+        )
+        if recentStrip != items {
+            recentStrip = items
+        }
+    }
+
+    private func buildHistoryStrip(
+        activeDay: Int,
+        activeDate: Date,
+        activeRecordOverride: WisdomRecord?
+    ) -> [CalendarStripDay] {
         let calendar = daily.calendar
         let todayStart = calendar.startOfDay(for: Date())
         let cutoff = calendar.date(byAdding: .day, value: -31, to: todayStart) ?? todayStart
@@ -1461,7 +1625,10 @@ struct TodayScreen: View {
             predicate: #Predicate { $0.day >= cutoff }
         )
         let fetched = (try? modelContext.fetch(descriptor)) ?? []
-        let byDay = Dictionary(uniqueKeysWithValues: fetched.map { ($0.dayNumber, $0) })
+        let byDay = Dictionary(
+            fetched.map { ($0.dayNumber, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
 
         var items: [CalendarStripDay] = (-29...0).compactMap { offset in
             guard let date = calendar.date(byAdding: .day, value: offset, to: todayStart) else { return nil }
@@ -1471,12 +1638,13 @@ struct TodayScreen: View {
         }
 
         // 若从月历挑了 30 天以前的某天，也把该天插在条头，确保底部中央始终呈现当前日的大波浪分享框
-        if !items.contains(where: { $0.dayNumber == activeDayNumber }) {
-            let olderRecord = activeRecord ?? WisdomRepository(context: modelContext, daily: daily).record(forDay: activeDayNumber)
-            items.insert(makeStripDay(dayNumber: activeDayNumber, date: selectedDate, record: olderRecord), at: 0)
+        if !items.contains(where: { $0.dayNumber == activeDay }) {
+            let olderRecord = activeRecordOverride
+                ?? WisdomRepository(context: modelContext, daily: daily).record(forDay: activeDay)
+            items.insert(makeStripDay(dayNumber: activeDay, date: activeDate, record: olderRecord), at: 0)
         }
 
-        recentStrip = items
+        return items
     }
 
     private func makeStripDay(dayNumber: Int, date: Date, record: WisdomRecord?) -> CalendarStripDay {
@@ -1539,7 +1707,7 @@ private struct SketchSmileArcShape: Shape, Sendable {
     }
 }
 
-private struct CalendarStripDay: Identifiable, Sendable {
+private struct CalendarStripDay: Identifiable, Equatable, Sendable {
     let dayNumber: Int
     let date: Date
     let hasNote: Bool

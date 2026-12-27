@@ -246,36 +246,69 @@ private struct GrugIconShape: Shape, Sendable {
             }
 
         case .pen, .pencil:
-            p.move(to: CGPoint(x: w * 0.20, y: h * 0.80))
-            p.addLine(to: CGPoint(x: w * 0.28, y: h * 0.56))
-            p.addLine(to: CGPoint(x: w * 0.70, y: h * 0.16))
-            p.addLine(to: CGPoint(x: w * 0.84, y: h * 0.30))
-            p.addLine(to: CGPoint(x: w * 0.42, y: h * 0.72))
-            p.addLine(to: CGPoint(x: w * 0.20, y: h * 0.80))
+            // 手绘圆头画笔/铅笔：柔和微曲笔杆 + 圆润笔尾 + 锥形笔尖分界
+            p.move(to: CGPoint(x: w * 0.17, y: h * 0.82))
+            p.addQuadCurve(to: CGPoint(x: w * 0.265, y: h * 0.56), control: CGPoint(x: w * 0.21, y: h * 0.68))
+            p.addQuadCurve(to: CGPoint(x: w * 0.68, y: h * 0.16), control: CGPoint(x: w * 0.47, y: h * 0.35))
+            p.addCurve(
+                to: CGPoint(x: w * 0.83, y: h * 0.32),
+                control1: CGPoint(x: w * 0.73, y: h * 0.13),
+                control2: CGPoint(x: w * 0.87, y: h * 0.26)
+            )
+            p.addQuadCurve(to: CGPoint(x: w * 0.43, y: h * 0.72), control: CGPoint(x: w * 0.64, y: h * 0.52))
+            p.addQuadCurve(to: CGPoint(x: w * 0.17, y: h * 0.82), control: CGPoint(x: w * 0.31, y: h * 0.78))
+            // 笔尖颈部微弧线
+            p.move(to: CGPoint(x: w * 0.265, y: h * 0.57))
+            p.addQuadCurve(to: CGPoint(x: w * 0.42, y: h * 0.71), control: CGPoint(x: w * 0.35, y: h * 0.62))
             if kind == .pen {
-                p.move(to: CGPoint(x: w * 0.58, y: h * 0.28))
-                p.addLine(to: CGPoint(x: w * 0.72, y: h * 0.42))
+                // 钢笔顶部手绘弧形笔环
+                p.move(to: CGPoint(x: w * 0.57, y: h * 0.27))
+                p.addQuadCurve(to: CGPoint(x: w * 0.72, y: h * 0.42), control: CGPoint(x: w * 0.66, y: h * 0.33))
             }
 
         case .marker:
-            p.move(to: CGPoint(x: w * 0.18, y: h * 0.78))
-            p.addLine(to: CGPoint(x: w * 0.38, y: h * 0.74))
-            p.addLine(to: CGPoint(x: w * 0.82, y: h * 0.30))
-            p.addLine(to: CGPoint(x: w * 0.68, y: h * 0.16))
-            p.addLine(to: CGPoint(x: w * 0.24, y: h * 0.60))
-            p.addLine(to: CGPoint(x: w * 0.18, y: h * 0.78))
-            p.move(to: CGPoint(x: w * 0.18, y: h * 0.86))
-            p.addLine(to: CGPoint(x: w * 0.64, y: h * 0.85))
+            // 手绘斜切马克笔 + 纸面轻划墨迹
+            p.move(to: CGPoint(x: w * 0.17, y: h * 0.77))
+            p.addQuadCurve(to: CGPoint(x: w * 0.37, y: h * 0.73), control: CGPoint(x: w * 0.27, y: h * 0.76))
+            p.addQuadCurve(to: CGPoint(x: w * 0.82, y: h * 0.31), control: CGPoint(x: w * 0.61, y: h * 0.53))
+            p.addCurve(
+                to: CGPoint(x: w * 0.67, y: h * 0.16),
+                control1: CGPoint(x: w * 0.85, y: h * 0.26),
+                control2: CGPoint(x: w * 0.73, y: h * 0.14)
+            )
+            p.addQuadCurve(to: CGPoint(x: w * 0.24, y: h * 0.59), control: CGPoint(x: w * 0.45, y: h * 0.37))
+            p.addQuadCurve(to: CGPoint(x: w * 0.17, y: h * 0.77), control: CGPoint(x: w * 0.20, y: h * 0.68))
+            p.move(to: CGPoint(x: w * 0.19, y: h * 0.86))
+            p.addQuadCurve(to: CGPoint(x: w * 0.67, y: h * 0.85), control: CGPoint(x: w * 0.43, y: h * 0.88))
 
         case .eraser:
-            p.move(to: CGPoint(x: w * 0.26, y: h * 0.76))
-            p.addLine(to: CGPoint(x: w * 0.16, y: h * 0.62))
-            p.addLine(to: CGPoint(x: w * 0.56, y: h * 0.22))
-            p.addLine(to: CGPoint(x: w * 0.82, y: h * 0.46))
-            p.addLine(to: CGPoint(x: w * 0.52, y: h * 0.76))
-            p.addLine(to: CGPoint(x: w * 0.26, y: h * 0.76))
-            p.move(to: CGPoint(x: w * 0.38, y: h * 0.40))
-            p.addLine(to: CGPoint(x: w * 0.62, y: h * 0.64))
+            // 手绘圆角小橡皮擦 + 弧形纸套线 + 底部轻擦纸痕
+            p.move(to: CGPoint(x: w * 0.26, y: h * 0.71))
+            p.addCurve(
+                to: CGPoint(x: w * 0.175, y: h * 0.54),
+                control1: CGPoint(x: w * 0.19, y: h * 0.68),
+                control2: CGPoint(x: w * 0.145, y: h * 0.61)
+            )
+            p.addQuadCurve(to: CGPoint(x: w * 0.53, y: h * 0.18), control: CGPoint(x: w * 0.34, y: h * 0.35))
+            p.addCurve(
+                to: CGPoint(x: w * 0.70, y: h * 0.21),
+                control1: CGPoint(x: w * 0.58, y: h * 0.14),
+                control2: CGPoint(x: w * 0.65, y: h * 0.16)
+            )
+            p.addQuadCurve(to: CGPoint(x: w * 0.81, y: h * 0.35), control: CGPoint(x: w * 0.77, y: h * 0.28))
+            p.addCurve(
+                to: CGPoint(x: w * 0.76, y: h * 0.52),
+                control1: CGPoint(x: w * 0.84, y: h * 0.41),
+                control2: CGPoint(x: w * 0.81, y: h * 0.47)
+            )
+            p.addQuadCurve(to: CGPoint(x: w * 0.51, y: h * 0.71), control: CGPoint(x: w * 0.63, y: h * 0.64))
+            p.addQuadCurve(to: CGPoint(x: w * 0.26, y: h * 0.71), control: CGPoint(x: w * 0.38, y: h * 0.73))
+            // 橡皮纸套微弯腰线
+            p.move(to: CGPoint(x: w * 0.36, y: h * 0.35))
+            p.addQuadCurve(to: CGPoint(x: w * 0.61, y: h * 0.60), control: CGPoint(x: w * 0.49, y: h * 0.45))
+            // 底部一笔轻擦纸面微弧
+            p.move(to: CGPoint(x: w * 0.46, y: h * 0.84))
+            p.addQuadCurve(to: CGPoint(x: w * 0.82, y: h * 0.845), control: CGPoint(x: w * 0.64, y: h * 0.825))
 
         case .seal, .sealFilled:
             // 手绘小卵石印章
@@ -302,42 +335,76 @@ private struct GrugIconShape: Shape, Sendable {
             )
 
         case .undo:
-            p.move(to: CGPoint(x: w * 0.34, y: h * 0.26))
-            p.addLine(to: CGPoint(x: w * 0.18, y: h * 0.42))
-            p.addLine(to: CGPoint(x: w * 0.35, y: h * 0.57))
+            // 手绘弹回弯箭头：两撇柔弯箭羽 + 舒展回旋弧线
+            p.move(to: CGPoint(x: w * 0.35, y: h * 0.24))
+            p.addQuadCurve(to: CGPoint(x: w * 0.17, y: h * 0.42), control: CGPoint(x: w * 0.25, y: h * 0.32))
+            p.addQuadCurve(to: CGPoint(x: w * 0.36, y: h * 0.58), control: CGPoint(x: w * 0.26, y: h * 0.50))
             p.move(to: CGPoint(x: w * 0.20, y: h * 0.42))
             p.addCurve(
-                to: CGPoint(x: w * 0.76, y: h * 0.74),
-                control1: CGPoint(x: w * 0.62, y: h * 0.40),
-                control2: CGPoint(x: w * 0.84, y: h * 0.54)
+                to: CGPoint(x: w * 0.74, y: h * 0.76),
+                control1: CGPoint(x: w * 0.61, y: h * 0.38),
+                control2: CGPoint(x: w * 0.86, y: h * 0.52)
             )
 
         case .redo:
-            p.move(to: CGPoint(x: w * 0.66, y: h * 0.26))
-            p.addLine(to: CGPoint(x: w * 0.82, y: h * 0.42))
-            p.addLine(to: CGPoint(x: w * 0.65, y: h * 0.57))
+            // 与 .undo 对称的手绘前进弯箭头
+            p.move(to: CGPoint(x: w * 0.65, y: h * 0.24))
+            p.addQuadCurve(to: CGPoint(x: w * 0.83, y: h * 0.42), control: CGPoint(x: w * 0.75, y: h * 0.32))
+            p.addQuadCurve(to: CGPoint(x: w * 0.64, y: h * 0.58), control: CGPoint(x: w * 0.74, y: h * 0.50))
             p.move(to: CGPoint(x: w * 0.80, y: h * 0.42))
             p.addCurve(
-                to: CGPoint(x: w * 0.24, y: h * 0.74),
-                control1: CGPoint(x: w * 0.38, y: h * 0.40),
-                control2: CGPoint(x: w * 0.16, y: h * 0.54)
+                to: CGPoint(x: w * 0.26, y: h * 0.76),
+                control1: CGPoint(x: w * 0.39, y: h * 0.38),
+                control2: CGPoint(x: w * 0.14, y: h * 0.52)
             )
 
         case .trash:
-            p.move(to: CGPoint(x: w * 0.18, y: h * 0.30))
-            p.addLine(to: CGPoint(x: w * 0.82, y: h * 0.29))
-            p.move(to: CGPoint(x: w * 0.38, y: h * 0.29))
-            p.addLine(to: CGPoint(x: w * 0.40, y: h * 0.18))
-            p.addLine(to: CGPoint(x: w * 0.60, y: h * 0.18))
-            p.addLine(to: CGPoint(x: w * 0.62, y: h * 0.29))
-            p.move(to: CGPoint(x: w * 0.26, y: h * 0.31))
-            p.addLine(to: CGPoint(x: w * 0.30, y: h * 0.83))
-            p.addLine(to: CGPoint(x: w * 0.70, y: h * 0.82))
-            p.addLine(to: CGPoint(x: w * 0.74, y: h * 0.30))
-            p.move(to: CGPoint(x: w * 0.44, y: h * 0.44))
-            p.addLine(to: CGPoint(x: w * 0.45, y: h * 0.68))
-            p.move(to: CGPoint(x: w * 0.57, y: h * 0.44))
-            p.addLine(to: CGPoint(x: w * 0.56, y: h * 0.68))
+            // 有机手绘小废纸篓：约 -6° 俏皮微掀弧形桶盖 + 圆润小提手弯弧 + 微曲梯形圆角桶身 + 长短微异手写竖线
+            // 1. 略微斜掀（约 -6°）的弧形手绘桶盖
+            p.move(to: CGPoint(x: w * 0.14, y: h * 0.345))
+            p.addCurve(
+                to: CGPoint(x: w * 0.86, y: h * 0.265),
+                control1: CGPoint(x: w * 0.37, y: h * 0.285),
+                control2: CGPoint(x: w * 0.63, y: h * 0.255)
+            )
+            // 2. 桶盖顶圆润手绘小提手弯弧
+            p.move(to: CGPoint(x: w * 0.35, y: h * 0.295))
+            p.addCurve(
+                to: CGPoint(x: w * 0.61, y: h * 0.265),
+                control1: CGPoint(x: w * 0.335, y: h * 0.11),
+                control2: CGPoint(x: w * 0.585, y: h * 0.085)
+            )
+            // 3. 上宽下窄、左右边缘柔和微曲的圆角梯形桶身
+            p.move(to: CGPoint(x: w * 0.21, y: h * 0.395))
+            p.addCurve(
+                to: CGPoint(x: w * 0.285, y: h * 0.785),
+                control1: CGPoint(x: w * 0.215, y: h * 0.54),
+                control2: CGPoint(x: w * 0.25, y: h * 0.675)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.385, y: h * 0.875),
+                control1: CGPoint(x: w * 0.298, y: h * 0.85),
+                control2: CGPoint(x: w * 0.335, y: h * 0.875)
+            )
+            p.addQuadCurve(
+                to: CGPoint(x: w * 0.625, y: h * 0.868),
+                control: CGPoint(x: w * 0.505, y: h * 0.892)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.72, y: h * 0.775),
+                control1: CGPoint(x: w * 0.675, y: h * 0.862),
+                control2: CGPoint(x: w * 0.708, y: h * 0.835)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.785, y: h * 0.385),
+                control1: CGPoint(x: w * 0.752, y: h * 0.645),
+                control2: CGPoint(x: w * 0.788, y: h * 0.51)
+            )
+            // 4. 桶内两条长短微异、带轻微手写弯曲的竖向手绘线条（16–22pt 保持通透清晰）
+            p.move(to: CGPoint(x: w * 0.405, y: h * 0.48))
+            p.addQuadCurve(to: CGPoint(x: w * 0.425, y: h * 0.755), control: CGPoint(x: w * 0.395, y: h * 0.615))
+            p.move(to: CGPoint(x: w * 0.60, y: h * 0.505))
+            p.addQuadCurve(to: CGPoint(x: w * 0.58, y: h * 0.74), control: CGPoint(x: w * 0.608, y: h * 0.625))
 
         case .shuffle:
             p.move(to: CGPoint(x: w * 0.16, y: h * 0.34))

@@ -59,6 +59,19 @@ public struct PhotoStackView: View {
     @State private var cycleTask: Task<Void, Never>?
     @State private var reboundTask: Task<Void, Never>?
 
+    // 一键收拢按钮弹性按压回弹 & 落栈微扩回弹状态
+    @State private var gatherButtonBounce: CGFloat = 1.0
+    @State private var isGathering = false
+    @State private var stackSettleScale: CGFloat = 1.0
+    @State private var gatherTask: Task<Void, Never>?
+    @State private var gatherButtonTask: Task<Void, Never>?
+
+    // 预热磁吸轻震反馈器（避免 120Hz 拖拽帧内重复实例化造成掉帧）
+    @State private var selectionFeedbackGenerator: UISelectionFeedbackGenerator?
+
+    // 堆叠底栏轻提示：用户首次翻牌或快滑散开后柔和淡隐，保持拍立得留白克制轻盈
+    @AppStorage("xiaoshiji.photoStack.hasDismissedHint") private var hasDismissedStackHint = false
+
     // 预览与删图 / 补充贴图弹窗
     @State private var showingViewer = false
     @State private var viewerInitialFilename: String?
@@ -88,14 +101,6 @@ public struct PhotoStackView: View {
         self.onCycleOrder = onCycleOrder
         self.onPhysicsEvent = onPhysicsEvent
         self.onDragStateChange = onDragStateChange
-    }
-
-    private var polaroidPaperColor: Color {
-        palette.isDark ? Color(hex: 0xEFEAE0) : Color(hex: 0xFFFDF8)
-    }
-
-    private var polaroidBorderInk: Color {
-        palette.isDark ? Color(hex: 0x2A2622).opacity(0.32) : palette.ink.opacity(0.28)
     }
 
     /// 当前画布上的不同堆叠组数量（> 1 表示照片处于散落/分叠状态）。
@@ -142,6 +147,8 @@ public struct PhotoStackView: View {
         .onChange(of: filenames) { _, updated in
             if let drag = activeDrag, !updated.contains(drag.filename) {
                 cancelActiveInteractions()
+            } else if isGathering || gatherTask != nil {
+                cancelGatherAnimations()
             }
             syncImages()
             reconcilePlacements(loadFromDisk: false)
@@ -247,7 +254,7 @@ public struct PhotoStackView: View {
                             return Double(placement.zOrder)
                         }()
 
-                        polaroidCard(
+                        PolaroidCardView(
                             filename: filename,
                             image: loadedImages[filename],
                             cardSize: metrics.cardSize,
@@ -258,17 +265,21 @@ public struct PhotoStackView: View {
                             isTopInStack: isTopInStack,
                             stackCount: groupInfo.count,
                             isDragging: isDraggingThis,
+                            isInteractive: isInteractive,
+                            showsStackHint: !hasDismissedStackHint,
                             magneticHighlightProximity: (isMagneticTarget && isTopInStack)
                                 ? (magneticField?.proximity ?? 0)
-                                : 0
+                                : 0,
+                            palette: palette
                         )
+                        .equatable()
                         .contentShape(Rectangle())
                         .scaleEffect(displayScale)
                         .rotationEffect(.degrees(displayAngle))
                         .opacity(isCyclingThis ? cycleOpacity : max(0.86, 1.0 - Double(min(groupInfo.depth, 4)) * 0.035))
                         .allowsHitTesting(isInteractive && isTopInStack)
                         .onTapGesture {
-                            guard isInteractive, isTopInStack, activeDrag == nil else { return }
+                            guard isInteractive, isTopInStack, activeDrag == nil, !isGathering else { return }
                             if groupInfo.count > 1 {
                                 cycleStackTopCard(groupID: groupInfo.groupID)
                             } else {
@@ -276,7 +287,7 @@ public struct PhotoStackView: View {
                             }
                         }
                         .onLongPressGesture(minimumDuration: 0.42) {
-                            guard isInteractive, isTopInStack, activeDrag == nil else { return }
+                            guard isInteractive, isTopInStack, activeDrag == nil, !isGathering else { return }
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             openViewer(for: filename)
                         }
@@ -364,8 +375,9 @@ public struct PhotoStackView: View {
     // MARK: - 角落极简手绘微按钮（一键磁吸收拢 / 展开全屏看图）
 
     private var cornerMicroControls: some View {
-        HStack(spacing: 6) {
-            if isScattered {
+        let showsGatherButton = isScattered || isGathering
+        return HStack(spacing: 6) {
+            if showsGatherButton {
                 Button {
                     gatherAllToCenterStack()
                 } label: {
@@ -392,6 +404,9 @@ public struct PhotoStackView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
+                .scaleEffect(gatherButtonBounce)
+                .disabled(isGathering)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.88)))
                 .accessibilityLabel("一键磁吸收拢所有照片为一叠")
             }
 
@@ -425,163 +440,10 @@ public struct PhotoStackView: View {
             .buttonStyle(.grugPress)
             .accessibilityLabel("全屏查看与管理今日照片")
         }
-    }
-
-    // MARK: - 单张手绘拍立得卡片 + 顶部和纸胶带
-
-    private func polaroidCard(
-        filename: String,
-        image: UIImage?,
-        cardSize: CGSize,
-        photoSize: CGSize,
-        chinHeight: CGFloat,
-        seed: CGFloat,
-        showsTape: Bool,
-        isTopInStack: Bool,
-        stackCount: Int,
-        isDragging: Bool,
-        magneticHighlightProximity: CGFloat
-    ) -> some View {
-        let horizontalInset = max(6, (cardSize.width - photoSize.width) * 0.5)
-        let shadowOpacity: Double = {
-            if !isInteractive {
-                return isTopInStack ? (palette.isDark ? 0.16 : 0.06) : (palette.isDark ? 0.08 : 0.03)
-            }
-            if isDragging {
-                return palette.isDark ? 0.48 : 0.24
-            }
-            if isTopInStack {
-                return palette.isDark ? 0.34 : 0.14
-            }
-            return palette.isDark ? 0.22 : 0.08
-        }()
-        let shadowRadius: CGFloat = !isInteractive
-            ? (isTopInStack ? 3 : 1.5)
-            : (isDragging ? 16 : (isTopInStack ? 8 : 4))
-        let shadowY: CGFloat = !isInteractive
-            ? (isTopInStack ? 1.5 : 0.8)
-            : (isDragging ? 11 : (isTopInStack ? 5 : 2.5))
-
-        return ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                Group {
-                    if let image {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        ZStack {
-                            palette.background.opacity(0.55)
-                            GrugIcon(.photo, size: 22, lineWidth: 1.45)
-                                .foregroundStyle(palette.soft.opacity(0.55))
-                        }
-                    }
-                }
-                .frame(width: photoSize.width, height: photoSize.height)
-                .clipped()
-                .clipShape(SketchFrame(wobble: 0.85, seed: seed + 1.1))
-                .overlay(
-                    SketchFrame(wobble: 0.85, seed: seed + 1.1)
-                        .stroke(
-                            polaroidBorderInk.opacity(0.55),
-                            style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round)
-                        )
-                )
-                .padding(.top, horizontalInset)
-                .padding(.horizontal, horizontalInset)
-
-                // 拍立得底部留白下巴（全手绘数字）
-                HStack(spacing: 4) {
-                    if isInteractive, isTopInStack, stackCount > 1, !isDragging {
-                        Text(cardSize.width >= 126 ? "轻点翻 · 快滑散" : "快滑散开")
-                            .font(GrugFont.fixed(size: 9.5))
-                            .foregroundStyle(Color(hex: 0x6E665C).opacity(0.76))
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    if isTopInStack, stackCount > 1 {
-                        Text("\(stackCount)叠")
-                            .font(GrugFont.fixed(size: 10))
-                            .foregroundStyle(Color(hex: 0x5A534B).opacity(isInteractive ? 0.84 : 0.62))
-                    }
-                }
-                .padding(.horizontal, horizontalInset + 2)
-                .frame(height: chinHeight)
-            }
-            .frame(width: cardSize.width, height: cardSize.height)
-            .background(
-                SketchFrame(wobble: 1.65, seed: seed)
-                    .fill(polaroidPaperColor)
-            )
-            .overlay(
-                SketchFrame(wobble: 1.65, seed: seed)
-                    .stroke(
-                        polaroidBorderInk,
-                        style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
-                    )
-            )
-            .overlay {
-                if isInteractive, magneticHighlightProximity > 0.01 {
-                    // 磁吸目标外圈轻盈虚线光晕提示
-                    SketchFrame(wobble: 1.8, seed: seed + 3.9)
-                        .stroke(
-                            palette.seal.opacity(0.30 + 0.42 * Double(magneticHighlightProximity)),
-                            style: StrokeStyle(
-                                lineWidth: 1.45,
-                                lineCap: .round,
-                                lineJoin: .round,
-                                dash: [5, 4]
-                            )
-                        )
-                        .padding(-4)
-                        .allowsHitTesting(false)
-                } else if !isInteractive, isTopInStack {
-                    // 涂鸦态极淡手绘虚框轮廓：柔和表明照片已压稳在画纸上锁定，可安心围绕或跨画面涂鸦
-                    SketchFrame(wobble: 1.55, seed: seed + 5.1)
-                        .stroke(
-                            palette.ink.opacity(palette.isDark ? 0.26 : 0.20),
-                            style: StrokeStyle(
-                                lineWidth: 1.05,
-                                lineCap: .round,
-                                lineJoin: .round,
-                                dash: [4.5, 4.5]
-                            )
-                        )
-                        .padding(-3.5)
-                        .allowsHitTesting(false)
-                }
-            }
-            .shadow(
-                color: Color.black.opacity(shadowOpacity),
-                radius: shadowRadius,
-                x: 0,
-                y: shadowY
-            )
-
-            // 顶部半透明手绘和纸胶带 SketchTape
-            if showsTape {
-                washiTapeView(seed: seed + 2.7, isTop: isTopInStack, cardWidth: cardSize.width)
-                    .offset(x: isTopInStack ? -3 : 14, y: -7)
-                    .rotationEffect(.degrees(isTopInStack ? -3.2 : 4.0))
-            }
-        }
-    }
-
-    private func washiTapeView(seed: CGFloat, isTop: Bool, cardWidth: CGFloat) -> some View {
-        let tapeWidth: CGFloat = max(48, min(62, round(cardWidth * 0.35)))
-        return ZStack {
-            SketchTape(teethCount: 5, seed: seed)
-                .fill(palette.background.opacity(palette.isDark ? 0.26 : 0.44))
-            SketchTape(teethCount: 5, seed: seed)
-                .fill(palette.seal.opacity(isTop ? 0.24 : 0.15))
-            SketchTape(teethCount: 5, seed: seed)
-                .stroke(
-                    palette.ink.opacity(isTop ? 0.24 : 0.14),
-                    style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round)
-                )
-        }
-        .frame(width: tapeWidth, height: 15)
-        .allowsHitTesting(false)
+        .animation(
+            reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.34, dampingFraction: 0.74),
+            value: showsGatherButton
+        )
     }
 
     // MARK: - 实时物理手势（快滑散落 / 自由惯性拖拽 / 磁吸吸附 / 双指看图）
@@ -601,10 +463,6 @@ public struct PhotoStackView: View {
             .onChanged { value in
                 guard isInteractive, !isCycling, !showingViewer else { return }
 
-                setDragActive(true)
-                reboundTask?.cancel()
-                reboundTask = nil
-
                 let currentDrag: ActivePhotoDrag
                 if var existing = activeDrag, existing.filename == filename {
                     existing.translation = value.translation
@@ -613,16 +471,36 @@ public struct PhotoStackView: View {
                         horizontalVelocity: value.velocity.width,
                         previousAngle: existing.torqueAngle
                     )
-                    let travel = hypot(value.translation.width, value.translation.height)
-                    if travel > PhotoPhysicsEngine.initialStackExitDistance {
-                        existing.hasExitedInitialStack = true
+                    if !existing.hasExitedInitialStack {
+                        let travel = hypot(value.translation.width, value.translation.height)
+                        if travel > PhotoPhysicsEngine.initialStackExitDistance {
+                            existing.hasExitedInitialStack = true
+                        }
                     }
                     currentDrag = existing
                 } else {
+                    setDragActive(true)
+                    reboundTask?.cancel()
+                    reboundTask = nil
+                    if isGathering || gatherTask != nil || stackSettleScale != 1.0 {
+                        cancelGatherAnimations()
+                    }
+
                     let placement = resolvedPlacement(for: filename)
                     let groupMembers = members(inGroup: placement.stackGroupID)
                     let startOffset = stagePoint(for: placement, stageSize: stageSize, metrics: metrics)
-                    promoteToTopZOrder(filename: filename)
+                    promoteToTopZOrderIfNeeded(filename: filename)
+                    let candidateAnchors = otherStackAnchors(
+                        excludingFilename: filename,
+                        stageSize: stageSize,
+                        metrics: metrics
+                    )
+                    let feedback = selectionFeedbackGenerator ?? UISelectionFeedbackGenerator()
+                    if selectionFeedbackGenerator == nil {
+                        selectionFeedbackGenerator = feedback
+                    }
+                    feedback.prepare()
+
                     let initialTorque = PhotoPhysicsEngine.torqueAngle(
                         horizontalVelocity: value.velocity.width,
                         previousAngle: 0
@@ -636,32 +514,31 @@ public struct PhotoStackView: View {
                         startedStackGroupID: placement.stackGroupID,
                         startedStackCount: groupMembers.count,
                         hasExitedInitialStack: hypot(value.translation.width, value.translation.height)
-                            > PhotoPhysicsEngine.initialStackExitDistance
+                            > PhotoPhysicsEngine.initialStackExitDistance,
+                        candidateAnchors: candidateAnchors
                     )
                 }
 
                 activeDrag = currentDrag
 
-                // 计算当前拖拽中心并实时评估 76pt 磁吸感应场
+                // 复用起拖时缓存的候选锚点，实时评估 76pt 磁吸感应场（120Hz 热路径零字典分配）
                 let rawCenter = rawDraggedCenter(for: currentDrag, metrics: metrics)
-                let candidateAnchors = otherStackAnchors(
-                    excludingFilename: filename,
-                    stageSize: stageSize,
-                    metrics: metrics
-                )
                 let newField = PhotoPhysicsEngine.evaluateMagneticField(
                     for: rawCenter,
                     startedStackGroupID: currentDrag.startedStackGroupID,
                     hasExitedInitialStack: currentDrag.hasExitedInitialStack,
-                    candidateAnchors: candidateAnchors
+                    candidateAnchors: currentDrag.candidateAnchors
                 )
 
-                // 首次进入新的磁吸感应圈触发轻震
+                // 首次进入新的磁吸感应圈触发预热轻震
                 if let newTarget = newField?.targetGroupID,
                    newTarget != magneticField?.targetGroupID {
-                    UISelectionFeedbackGenerator().selectionChanged()
+                    selectionFeedbackGenerator?.selectionChanged()
+                    selectionFeedbackGenerator?.prepare()
                 }
-                magneticField = newField
+                if magneticField != newField {
+                    magneticField = newField
+                }
             }
             .onEnded { value in
                 guard let drag = activeDrag, drag.filename == filename else {
@@ -719,11 +596,7 @@ public struct PhotoStackView: View {
         }
 
         let rawDropCenter = rawDraggedCenter(for: drag, metrics: metrics)
-        let candidateAnchors = otherStackAnchors(
-            excludingFilename: filename,
-            stageSize: stageSize,
-            metrics: metrics
-        )
+        let candidateAnchors = drag.candidateAnchors
 
         // 2) 松手时位于另一叠（或离开后回到原叠）的 < 64pt 磁吸扣合半径内 -> 弹性磁吸扣合！
         if let snapTarget = PhotoPhysicsEngine.findSnapTarget(
@@ -849,6 +722,7 @@ public struct PhotoStackView: View {
         }
 
         scatterNonce += 1
+        dismissStackHintIfNeeded()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         onPhysicsEvent?()
 
@@ -947,12 +821,11 @@ public struct PhotoStackView: View {
         persistPlacements(nextMap)
     }
 
-    // MARK: - 动作：一键磁吸收拢为一叠
+    // MARK: - 动作：一键磁吸收拢为一叠（按钮弹性回弹 + 错峰过冲归堆 + 落栈微扩回弹 + 双段轻触觉）
 
     private func gatherAllToCenterStack() {
-        guard filenames.count > 1 else { return }
+        guard filenames.count > 1, !isGathering else { return }
         cancelActiveInteractions()
-        UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
         onPhysicsEvent?()
 
         let ordered = zOrderedFilenames
@@ -969,14 +842,92 @@ public struct PhotoStackView: View {
             )
         }
 
-        let gatherAnimation: Animation = reduceMotion
-            ? .easeOut(duration: 0.2)
-            : .spring(response: 0.48, dampingFraction: 0.70)
-
-        withAnimation(gatherAnimation) {
-            placementsByFilename = nextMap
-        }
+        // 先行落盘终态，保证动效中途切天或退出页面也不会丢失归堆排布
         persistPlacements(nextMap)
+
+        if reduceMotion {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.easeOut(duration: 0.2)) {
+                placementsByFilename = nextMap
+            }
+            return
+        }
+
+        // 双段轻触觉预热：启动 .light → 落堆 .soft
+        let launchHaptic = UIImpactFeedbackGenerator(style: .light)
+        let settleHaptic = UIImpactFeedbackGenerator(style: .soft)
+        launchHaptic.prepare()
+        settleHaptic.prepare()
+        launchHaptic.impactOccurred()
+
+        isGathering = true
+
+        // 1) 「收拢」按钮点击弹性按压回弹：0.88 → 1.06 → 1.0，再柔和淡隐
+        withAnimation(.easeOut(duration: 0.075)) {
+            gatherButtonBounce = 0.88
+        }
+        gatherButtonTask?.cancel()
+        gatherButtonTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(75))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.46)) {
+                gatherButtonBounce = 1.06
+            }
+
+            try? await Task.sleep(for: .milliseconds(125))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) {
+                gatherButtonBounce = 1.0
+            }
+
+            try? await Task.sleep(for: .milliseconds(105))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.20)) {
+                isGathering = false
+            }
+            gatherButtonTask = nil
+        }
+
+        // 2) 错峰飞回（由底至顶，每张间隔 0.032s）+ 欠阻尼弹簧过冲回弹 + 归堆瞬间落栈微扩回弹
+        let launchOrder = Array(ordered.reversed())
+        let flightSpring = Animation.spring(response: 0.54, dampingFraction: 0.58)
+
+        gatherTask?.cancel()
+        gatherTask = Task { @MainActor in
+            for (index, name) in launchOrder.enumerated() {
+                if index > 0 {
+                    try? await Task.sleep(for: .milliseconds(32))
+                }
+                guard !Task.isCancelled else { return }
+                if let target = nextMap[name] {
+                    withAnimation(flightSpring) {
+                        placementsByFilename[name] = target
+                    }
+                }
+            }
+
+            // 等待顶张卡片飞抵栈顶瞬间（约 210ms），触发落堆轻软触觉 + 弹性落栈微扩回弹
+            try? await Task.sleep(for: .milliseconds(210))
+            guard !Task.isCancelled else { return }
+
+            settleHaptic.impactOccurred(intensity: 0.85)
+            withAnimation(.spring(response: 0.20, dampingFraction: 0.54)) {
+                stackSettleScale = 1.045
+            }
+
+            try? await Task.sleep(for: .milliseconds(115))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.62)) {
+                stackSettleScale = 0.985
+            }
+
+            try? await Task.sleep(for: .milliseconds(115))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+                stackSettleScale = 1.0
+            }
+            gatherTask = nil
+        }
     }
 
     // MARK: - 动作：轻点堆叠翻看下一张（切至堆底）
@@ -986,6 +937,7 @@ public struct PhotoStackView: View {
         guard groupMembers.count > 1, !isCycling, let top = groupMembers.first else { return }
 
         isCycling = true
+        dismissStackHintIfNeeded()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
 
         let applyCycle: @MainActor () -> Void = {
@@ -1124,7 +1076,8 @@ public struct PhotoStackView: View {
         } else {
             liftFactor = 1.0
         }
-        return metrics.layoutScale * depthTaper * liftFactor
+        let settleFactor: CGFloat = isDragging ? 1.0 : stackSettleScale
+        return metrics.layoutScale * depthTaper * liftFactor * settleFactor
     }
 
     private func rawDraggedCenter(for drag: ActivePhotoDrag, metrics: PhotoStageMetrics) -> CGPoint {
@@ -1212,7 +1165,7 @@ public struct PhotoStackView: View {
         excludingFilename: String,
         stageSize: CGSize,
         metrics: PhotoStageMetrics
-    ) -> [(groupID: String, anchor: CGPoint)] {
+    ) -> [StackAnchorCandidate] {
         var topByGroup: [String: PhotoCanvasPlacement] = [:]
         for filename in filenames where filename != excludingFilename {
             let placement = resolvedPlacement(for: filename)
@@ -1225,7 +1178,10 @@ public struct PhotoStackView: View {
             }
         }
         return topByGroup.map { groupID, topPlacement in
-            (groupID: groupID, anchor: stagePoint(for: topPlacement, stageSize: stageSize, metrics: metrics))
+            StackAnchorCandidate(
+                groupID: groupID,
+                anchor: stagePoint(for: topPlacement, stageSize: stageSize, metrics: metrics)
+            )
         }
     }
 
@@ -1233,7 +1189,7 @@ public struct PhotoStackView: View {
         excludingGroupID: String,
         stageSize: CGSize,
         metrics: PhotoStageMetrics
-    ) -> [(groupID: String, anchor: CGPoint)] {
+    ) -> [StackAnchorCandidate] {
         var topByGroup: [String: PhotoCanvasPlacement] = [:]
         for filename in filenames {
             let placement = resolvedPlacement(for: filename)
@@ -1247,7 +1203,10 @@ public struct PhotoStackView: View {
             }
         }
         return topByGroup.map { groupID, topPlacement in
-            (groupID: groupID, anchor: stagePoint(for: topPlacement, stageSize: stageSize, metrics: metrics))
+            StackAnchorCandidate(
+                groupID: groupID,
+                anchor: stagePoint(for: topPlacement, stageSize: stageSize, metrics: metrics)
+            )
         }
     }
 
@@ -1264,10 +1223,15 @@ public struct PhotoStackView: View {
         (placementsByFilename.values.map(\.zOrder).max() ?? 0) + 1
     }
 
-    private func promoteToTopZOrder(filename: String) {
-        var placement = resolvedPlacement(for: filename)
-        placement.zOrder = nextTopZOrder()
-        placementsByFilename[filename] = placement
+    private func promoteToTopZOrderIfNeeded(filename: String) {
+        let current = resolvedPlacement(for: filename)
+        let maxOtherZ = placementsByFilename.reduce(Int.min) { acc, entry in
+            entry.key == filename ? acc : max(acc, entry.value.zOrder)
+        }
+        guard current.zOrder <= maxOtherZ else { return }
+        var promoted = current
+        promoted.zOrder = maxOtherZ + 1
+        placementsByFilename[filename] = promoted
     }
 
     private func restackGroupAngles(
@@ -1371,6 +1335,27 @@ public struct PhotoStackView: View {
         JournalPhotoStore.saveLayout(ordered, dayNumber: dayNumber)
     }
 
+    private func dismissStackHintIfNeeded() {
+        guard !hasDismissedStackHint else { return }
+        if reduceMotion {
+            hasDismissedStackHint = true
+        } else {
+            withAnimation(.easeOut(duration: 0.32)) {
+                hasDismissedStackHint = true
+            }
+        }
+    }
+
+    private func cancelGatherAnimations() {
+        gatherTask?.cancel()
+        gatherTask = nil
+        gatherButtonTask?.cancel()
+        gatherButtonTask = nil
+        isGathering = false
+        gatherButtonBounce = 1.0
+        stackSettleScale = 1.0
+    }
+
     private func setDragActive(_ active: Bool) {
         guard isReportingDragActive != active else { return }
         isReportingDragActive = active
@@ -1390,6 +1375,7 @@ public struct PhotoStackView: View {
         cycleTask = nil
         reboundTask?.cancel()
         reboundTask = nil
+        cancelGatherAnimations()
     }
 
     // MARK: - 图片读取与 PhotosPicker 异步导入
@@ -1438,6 +1424,201 @@ public struct PhotoStackView: View {
     }
 }
 
+// MARK: - 单张手绘拍立得卡片视图（Equatable 避免 120Hz 拖拽时静止卡片重复重建）
+
+@MainActor
+private struct PolaroidCardView: View, Equatable {
+    let filename: String
+    let image: UIImage?
+    let cardSize: CGSize
+    let photoSize: CGSize
+    let chinHeight: CGFloat
+    let seed: CGFloat
+    let showsTape: Bool
+    let isTopInStack: Bool
+    let stackCount: Int
+    let isDragging: Bool
+    let isInteractive: Bool
+    let showsStackHint: Bool
+    let magneticHighlightProximity: CGFloat
+    let palette: SurfacePalette
+
+    nonisolated static func == (lhs: PolaroidCardView, rhs: PolaroidCardView) -> Bool {
+        lhs.filename == rhs.filename
+            && lhs.image === rhs.image
+            && lhs.cardSize == rhs.cardSize
+            && lhs.photoSize == rhs.photoSize
+            && lhs.chinHeight == rhs.chinHeight
+            && lhs.seed == rhs.seed
+            && lhs.showsTape == rhs.showsTape
+            && lhs.isTopInStack == rhs.isTopInStack
+            && lhs.stackCount == rhs.stackCount
+            && lhs.isDragging == rhs.isDragging
+            && lhs.isInteractive == rhs.isInteractive
+            && lhs.showsStackHint == rhs.showsStackHint
+            && lhs.magneticHighlightProximity == rhs.magneticHighlightProximity
+            && lhs.palette.isDark == rhs.palette.isDark
+            && lhs.palette.inkHex == rhs.palette.inkHex
+            && lhs.palette.background == rhs.palette.background
+            && lhs.palette.seal == rhs.palette.seal
+    }
+
+    private var polaroidPaperColor: Color {
+        palette.isDark ? Color(hex: 0xEFEAE0) : Color(hex: 0xFFFDF8)
+    }
+
+    private var polaroidBorderInk: Color {
+        palette.isDark ? Color(hex: 0x2A2622).opacity(0.32) : palette.ink.opacity(0.28)
+    }
+
+    var body: some View {
+        let horizontalInset = max(6, (cardSize.width - photoSize.width) * 0.5)
+        let shadowOpacity: Double = {
+            if !isInteractive {
+                return isTopInStack ? (palette.isDark ? 0.16 : 0.06) : (palette.isDark ? 0.08 : 0.03)
+            }
+            if isDragging {
+                return palette.isDark ? 0.48 : 0.24
+            }
+            if isTopInStack {
+                return palette.isDark ? 0.34 : 0.14
+            }
+            return palette.isDark ? 0.22 : 0.08
+        }()
+        let shadowRadius: CGFloat = !isInteractive
+            ? (isTopInStack ? 3 : 1.5)
+            : (isDragging ? 16 : (isTopInStack ? 8 : 4))
+        let shadowY: CGFloat = !isInteractive
+            ? (isTopInStack ? 1.5 : 0.8)
+            : (isDragging ? 11 : (isTopInStack ? 5 : 2.5))
+
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                Group {
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        ZStack {
+                            palette.background.opacity(0.55)
+                            GrugIcon(.photo, size: 22, lineWidth: 1.45)
+                                .foregroundStyle(palette.soft.opacity(0.55))
+                        }
+                    }
+                }
+                .frame(width: photoSize.width, height: photoSize.height)
+                .clipped()
+                .clipShape(SketchFrame(wobble: 0.85, seed: seed + 1.1))
+                .overlay(
+                    SketchFrame(wobble: 0.85, seed: seed + 1.1)
+                        .stroke(
+                            polaroidBorderInk.opacity(0.55),
+                            style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round)
+                        )
+                )
+                .padding(.top, horizontalInset)
+                .padding(.horizontal, horizontalInset)
+
+                // 拍立得底部留白下巴：极淡单行轻提示，首次翻牌或快滑散开后自动淡隐，留出呼吸感
+                HStack(spacing: 4) {
+                    if isInteractive, isTopInStack, stackCount > 1, !isDragging, showsStackHint {
+                        Text(cardSize.width >= 132 ? "点翻 · 滑散" : "滑散")
+                            .font(GrugFont.fixed(size: 9))
+                            .foregroundStyle(Color(hex: 0x6E665C).opacity(0.56))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .allowsTightening(true)
+                            .transition(.opacity)
+                    }
+                    Spacer(minLength: 2)
+                    if isTopInStack, stackCount > 1 {
+                        Text("\(stackCount)叠")
+                            .font(GrugFont.fixed(size: 9.5))
+                            .foregroundStyle(Color(hex: 0x5A534B).opacity(isInteractive ? 0.78 : 0.56))
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, horizontalInset + 2)
+                .frame(height: chinHeight)
+            }
+            .frame(width: cardSize.width, height: cardSize.height)
+            .background(
+                SketchFrame(wobble: 1.65, seed: seed)
+                    .fill(polaroidPaperColor)
+            )
+            .overlay(
+                SketchFrame(wobble: 1.65, seed: seed)
+                    .stroke(
+                        polaroidBorderInk,
+                        style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
+                    )
+            )
+            .overlay {
+                if isInteractive, magneticHighlightProximity > 0.01 {
+                    // 磁吸目标外圈轻盈虚线光晕提示
+                    SketchFrame(wobble: 1.8, seed: seed + 3.9)
+                        .stroke(
+                            palette.seal.opacity(0.30 + 0.42 * Double(magneticHighlightProximity)),
+                            style: StrokeStyle(
+                                lineWidth: 1.45,
+                                lineCap: .round,
+                                lineJoin: .round,
+                                dash: [5, 4]
+                            )
+                        )
+                        .padding(-4)
+                        .allowsHitTesting(false)
+                } else if !isInteractive, isTopInStack {
+                    // 涂鸦态极淡手绘虚框轮廓：柔和表明照片已压稳在画纸上锁定，可安心围绕或跨画面涂鸦
+                    SketchFrame(wobble: 1.55, seed: seed + 5.1)
+                        .stroke(
+                            palette.ink.opacity(palette.isDark ? 0.26 : 0.20),
+                            style: StrokeStyle(
+                                lineWidth: 1.05,
+                                lineCap: .round,
+                                lineJoin: .round,
+                                dash: [4.5, 4.5]
+                            )
+                        )
+                        .padding(-3.5)
+                        .allowsHitTesting(false)
+                }
+            }
+            .shadow(
+                color: Color.black.opacity(shadowOpacity),
+                radius: shadowRadius,
+                x: 0,
+                y: shadowY
+            )
+
+            // 顶部半透明手绘和纸胶带 SketchTape
+            if showsTape {
+                washiTapeView(seed: seed + 2.7, isTop: isTopInStack, cardWidth: cardSize.width)
+                    .offset(x: isTopInStack ? -3 : 14, y: -7)
+                    .rotationEffect(.degrees(isTopInStack ? -3.2 : 4.0))
+            }
+        }
+    }
+
+    private func washiTapeView(seed: CGFloat, isTop: Bool, cardWidth: CGFloat) -> some View {
+        let tapeWidth: CGFloat = max(48, min(62, round(cardWidth * 0.35)))
+        return ZStack {
+            SketchTape(teethCount: 5, seed: seed)
+                .fill(palette.background.opacity(palette.isDark ? 0.26 : 0.44))
+            SketchTape(teethCount: 5, seed: seed)
+                .fill(palette.seal.opacity(isTop ? 0.24 : 0.15))
+            SketchTape(teethCount: 5, seed: seed)
+                .stroke(
+                    palette.ink.opacity(isTop ? 0.24 : 0.14),
+                    style: StrokeStyle(lineWidth: 0.85, lineCap: .round, lineJoin: .round)
+                )
+        }
+        .frame(width: tapeWidth, height: 15)
+        .allowsHitTesting(false)
+    }
+}
+
 // MARK: - 舞台尺寸与物理数据结构
 
 private struct PhotoStageMetrics: Sendable {
@@ -1482,6 +1663,11 @@ private struct StackMembershipInfo: Sendable {
     let count: Int
 }
 
+private struct StackAnchorCandidate: Sendable {
+    let groupID: String
+    let anchor: CGPoint
+}
+
 private struct ActivePhotoDrag: Sendable {
     let filename: String
     let startOffset: CGPoint
@@ -1491,6 +1677,7 @@ private struct ActivePhotoDrag: Sendable {
     let startedStackGroupID: String
     let startedStackCount: Int
     var hasExitedInitialStack: Bool
+    let candidateAnchors: [StackAnchorCandidate]
 }
 
 private struct MagneticFieldState: Equatable, Sendable {
@@ -1582,7 +1769,7 @@ private enum PhotoPhysicsEngine {
         for rawCenter: CGPoint,
         startedStackGroupID: String,
         hasExitedInitialStack: Bool,
-        candidateAnchors: [(groupID: String, anchor: CGPoint)]
+        candidateAnchors: [StackAnchorCandidate]
     ) -> MagneticFieldState? {
         var best: (groupID: String, anchor: CGPoint, distance: CGFloat)?
 
@@ -1618,7 +1805,7 @@ private enum PhotoPhysicsEngine {
     /// 64pt 松手磁吸扣合目标查找。
     static func findSnapTarget(
         for dropCenter: CGPoint,
-        candidateAnchors: [(groupID: String, anchor: CGPoint)]
+        candidateAnchors: [StackAnchorCandidate]
     ) -> (groupID: String, anchor: CGPoint)? {
         var best: (groupID: String, anchor: CGPoint, distance: CGFloat)?
         for candidate in candidateAnchors {
