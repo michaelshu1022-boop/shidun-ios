@@ -69,6 +69,10 @@ struct TodayScreen: View {
     // 回看往日
     @State private var showPastSheet = false
     @State private var showShareSheet = false
+    @State private var showReminderSheet = false
+
+    // 每日提醒（离线本地通知）
+    @State private var reminderScheduler = ReminderScheduler()
 
     // 涂鸦
     @State private var isDoodling = false
@@ -157,6 +161,7 @@ struct TodayScreen: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 refreshTodayIfNeeded()
+                refreshReminderSchedule()
             }
         }
         .onChange(of: todayRecord?.noteText) { _, newValue in
@@ -192,6 +197,22 @@ struct TodayScreen: View {
             ShareCardSheet(content: shareContent) {
                 showShareSheet = false
             }
+        }
+        .sheet(isPresented: $showReminderSheet) {
+            ReminderSettingsSheet {
+                showReminderSheet = false
+            }
+            .environment(preferences)
+        }
+    }
+
+    /// 每日提醒：每次回到前台就按现在的设置重排一遍，
+    /// 所以跨天、改时间、刚刚给了权限，都能自己跟上。
+    private func refreshReminderSchedule() {
+        let enabled = preferences.reminderEnabled
+        let minutes = preferences.reminderMinutes
+        Task { @MainActor in
+            await reminderScheduler.reschedule(enabled: enabled, minutes: minutes)
         }
     }
 
@@ -362,9 +383,9 @@ struct TodayScreen: View {
                 .font(TypeStyle.footnote)
                 .foregroundStyle(palette.soft)
 
-            Rectangle()
-                .fill(palette.hairline)
-                .frame(height: 1)
+            SketchUnderline(seed: 4.3)
+                .stroke(palette.ink.opacity(0.20), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                .frame(height: 6)
 
             HStack(spacing: Metrics.itemGap) {
                 ThemeChip(title: activeWisdom.theme.title, palette: palette)
@@ -374,7 +395,10 @@ struct TodayScreen: View {
                         .foregroundStyle(palette.seal)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Capsule().fill(Palette.seal.opacity(0.12)))
+                        .background(
+                            SketchFrame(wobble: 1.4, seed: 2.9)
+                                .stroke(palette.seal.opacity(0.45), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+                        )
                         .accessibilityLabel("这一块已经涂鸦")
                 }
                 Spacer()
@@ -395,6 +419,7 @@ struct TodayScreen: View {
                 }
                 favoriteButton
                 shareButton
+                reminderButton
             }
         }
         .padding(Metrics.cardPadding)
@@ -419,6 +444,21 @@ struct TodayScreen: View {
 
     private var statementFont: Font {
         activeWisdom.text.count <= 22 ? TypeStyle.statement : TypeStyle.statementCompact
+    }
+
+    private var reminderButton: some View {
+        Button {
+            showReminderSheet = true
+        } label: {
+            Image(systemName: preferences.reminderEnabled ? "bell.fill" : "bell")
+                .font(TypeStyle.label)
+                .foregroundStyle(preferences.reminderEnabled ? palette.seal : palette.soft)
+                .padding(.horizontal, 10)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(preferences.reminderEnabled ? "每日提醒已开，轻点可改时间" : "设置每日提醒")
     }
 
     private var shareButton: some View {

@@ -22,6 +22,7 @@
 		39AC2C978EB77F885B0CD1DA /* XiaoShiJiWidgetBundle.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 02AAD967828C0B1A15DAAD42 /* XiaoShiJiWidgetBundle.swift */; };
 		3B19EA8E2DAC760A7B4404E6 /* Wisdom.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = 56C69190850FB30BE049C831 /* Wisdom.swift */; };
 		3D1B06F9AF70F924DC25A1FB /* WisdomRecord.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 0CBD717C2A5868D64CBE8898 /* WisdomRecord.swift */; };
+		40C03E8CB5D2A0DF730DC3E4 /* ReminderSettingsSheet.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 4EA91FF844F343F61CD7EF08 /* ReminderSettingsSheet.swift */; };
 		4111B1732F305F6A13CD3540 /* DailyWisdom.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = C3EF29A228D37362B6A23575 /* DailyWisdom.swift */; };
 		52D7C8A72CE2EDE9C37EF06A /* ShareCardSheet.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 4E3E843D89FD5B6DED0C16DF /* ShareCardSheet.swift */; };
 		58AC44003E26067EF5B2B576 /* XiaoShiJiApp.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 2DD06468A4D92BF915DC03C6 /* XiaoShiJiApp.swift */; };
@@ -50,6 +51,7 @@
 		D943D800ADF4BC61D66DC099 /* XiaoShiJiWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FF0A5B22191CF2E1B3C39C3A /* XiaoShiJiWidget.appex */; settings = { ATTRIBUTES = ( RemoveHeadersOnCopy, ); }; };
 		DC905A27E74D0139ED119428 /* DoodlePad.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 879D0D23F7D2113121680D57 /* DoodlePad.swift */; };
 		EB0F476E7BC0316F3AA59661 /* ReadingSession.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = B15F70D11646B685478CA939 /* ReadingSession.swift */; };
+		F546A9CA9A3BEAC614ACCEB0 /* ReminderScheduler.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = DABB7E285A98772AC5167118 /* ReminderScheduler.swift */; };
 		FAC392C2671EF4C754A67FE4 /* DoodleInk.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */; };
 		FB3576CF6DAF5AAF50760F1A /* Wisdom.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 56C69190850FB30BE049C831 /* Wisdom.swift */; };
 		FF2514CDFCD1E0166B3DD4B2 /* WidgetAssets.xcassets in Resources-widget */ = {isa = PBXBuildFile; fileRef = 501E5A56CDFBF72D273F5DDC /* WidgetAssets.xcassets */; };
@@ -91,6 +93,7 @@
 		2DD06468A4D92BF915DC03C6 /* XiaoShiJiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaoShiJiApp.swift; sourceTree = "<group>"; };
 		4128748E944F0C4EB8EF4F3B /* DailyWisdomScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWisdomScheduler.swift; sourceTree = "<group>"; };
 		4E3E843D89FD5B6DED0C16DF /* ShareCardSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareCardSheet.swift; sourceTree = "<group>"; };
+		4EA91FF844F343F61CD7EF08 /* ReminderSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderSettingsSheet.swift; sourceTree = "<group>"; };
 		501E5A56CDFBF72D273F5DDC /* WidgetAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WidgetAssets.xcassets; sourceTree = "<group>"; };
 		50ED56DFFE784E5EA24C4CCC /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		55EE8B537E859395911E7931 /* ShelfScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfScreen.swift; sourceTree = "<group>"; };
@@ -110,6 +113,7 @@
 		BD4C6B7DD58EEA3AC8814C5D /* StoneShelfItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoneShelfItem.swift; sourceTree = "<group>"; };
 		C3050F86AC2FA6F9C000B40A /* Aliyi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Aliyi.swift; sourceTree = "<group>"; };
 		C3EF29A228D37362B6A23575 /* DailyWisdom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWisdom.swift; sourceTree = "<group>"; };
+		DABB7E285A98772AC5167118 /* ReminderScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderScheduler.swift; sourceTree = "<group>"; };
 		DB04E09E0E64C87EED13214C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		EDE2E4C3827C1D525A39E0A5 /* WisdomLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WisdomLibrary.swift; sourceTree = "<group>"; };
 		EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoodleInk.swift; sourceTree = "<group>"; };
@@ -185,6 +189,8 @@
 				079EBC1371F239E33C27C2BC /* DoodleCanvas.swift */,
 				EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */,
 				879D0D23F7D2113121680D57 /* DoodlePad.swift */,
+				DABB7E285A98772AC5167118 /* ReminderScheduler.swift */,
+				4EA91FF844F343F61CD7EF08 /* ReminderSettingsSheet.swift */,
 				8B106E7EEF250D5A4615C69B /* RootView.swift */,
 				4E3E843D89FD5B6DED0C16DF /* ShareCardSheet.swift */,
 				5FE9DD01271CA16945E7B5D2 /* ShareCardView.swift */,
@@ -369,6 +375,8 @@
 				79FB90D073F3550712BA0492 /* DoodleCanvas.swift in Sources-app */,
 				FAC392C2671EF4C754A67FE4 /* DoodleInk.swift in Sources-app */,
 				DC905A27E74D0139ED119428 /* DoodlePad.swift in Sources-app */,
+				F546A9CA9A3BEAC614ACCEB0 /* ReminderScheduler.swift in Sources-app */,
+				40C03E8CB5D2A0DF730DC3E4 /* ReminderSettingsSheet.swift in Sources-app */,
 				2ED7782F5725B25CF3854B86 /* RootView.swift in Sources-app */,
 				52D7C8A72CE2EDE9C37EF06A /* ShareCardSheet.swift in Sources-app */,
 				A1B8384859613DAF8BF6AC65 /* ShareCardView.swift in Sources-app */,

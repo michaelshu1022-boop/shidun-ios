@@ -91,7 +91,7 @@ public final class PreferencesStore {
         didSet { defaults.set(reminderEnabled, forKey: Key.reminderEnabled) }
     }
 
-    /// 每日提醒的时间（从当天 0 点起的分钟数；默认 7:30 = 450）。
+    /// 每日提醒的时间（从当天 0 点起的分钟数；默认 8:30 = 510）。
     public var reminderMinutes: Int {
         didSet {
             let clamped = Self.clampMinutes(reminderMinutes)
@@ -127,7 +127,7 @@ public final class PreferencesStore {
         self.surface = PaperSurface(rawValue: surfaceRaw) ?? .system
 
         self.reminderEnabled = defaults.object(forKey: Key.reminderEnabled) as? Bool ?? false
-        let storedMinutes = defaults.object(forKey: Key.reminderMinutes) as? Int ?? 450
+        let storedMinutes = defaults.object(forKey: Key.reminderMinutes) as? Int ?? 510
         self.reminderMinutes = Self.clampMinutes(storedMinutes)
 
         let penRaw = defaults.string(forKey: Key.penWidth) ?? PenWidth.medium.rawValue
