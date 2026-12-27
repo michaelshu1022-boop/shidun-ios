@@ -24,6 +24,10 @@
 	<array>
 		<string>zh-Hans</string>
 	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Yozai-Medium-SC.ttf</string>
+	</array>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

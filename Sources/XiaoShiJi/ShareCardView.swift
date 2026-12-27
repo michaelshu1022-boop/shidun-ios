@@ -1,31 +1,35 @@
 //
 //  ShareCardView.swift
+//  小石记 · XiaoShiJi
 //
-//  「分享卡片」——把今天这一句连同画作、随感与小石印记，印成一张 Grug 风 4:5 竖版海报。
+//  「分享卡片」——把今天这一句连同手绘涂鸦、随感与小石印记，印成一张 Grug 风 4:5 竖版海报。
 //  基准尺寸 360×450 pt，离屏渲染 scale = 3.0 产出精准 1080×1350 px 高清图（约 5.8 MB），
-//  预览与导出完全等比一致，彻底修复裁切与主线程 52MB 内存尖峰问题。
+//  全卡片排版升级为 GrugFont 手写体，单纸面留白、上半单色涂鸦、下方大字语录与细手绘下划线，
+//  并与全 9 套 PaperSurface（含晨黄 / 暖陶）与官方 Grug 纸墨色值完整对齐。
 //
 
 import SwiftUI
 import PencilKit
 import UIKit
 
-// MARK: - 纸张主题（保留原有 4 套 + Grug 招牌 4 色纸面）
+// MARK: - 纸张主题（经典 4 套 + Grug 6 套纯色纸面，共 10 套）
 
-enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
+public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
 
     case cream        // 暖米纸
     case kraft        // 牛皮纸
     case inkWash      // 淡墨纸
     case slateNight   // 石板夜色
-    case forest       // 松林绿（Grug）
-    case sky          // 晴空蓝（Grug）
-    case mint         // 淡薄荷（Grug）
-    case dusk         // 夜海橙（Grug）
+    case forest       // 松林（Grug）
+    case sky          // 晴空（Grug）
+    case mint         // 薄荷（Grug）
+    case dusk         // 夜海（Grug）
+    case sunlit       // 晨黄（Grug 招牌黄纸）
+    case terracotta   // 暖陶（Grug 暖陶纸）
 
-    var id: String { rawValue }
+    public var id: String { rawValue }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .cream: return "暖米纸"
         case .kraft: return "牛皮纸"
@@ -35,105 +39,121 @@ enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .sky: return "晴空"
         case .mint: return "薄荷"
         case .dusk: return "夜海"
+        case .sunlit: return "晨黄"
+        case .terracotta: return "暖陶"
         }
     }
 
-    var moodLine: String {
+    public var moodLine: String {
         switch self {
         case .cream: return "像新拆的稿纸，干净暖白"
         case .kraft: return "像牛皮纸信封，古旧一点"
         case .inkWash: return "像淡墨铺过的宣纸，凉一点"
         case .slateNight: return "像夜里的一块石板，深色底"
-        case .forest: return "深森林绿纸配暖白墨"
-        case .sky: return "晴朗天蓝纸配深海墨"
-        case .mint: return "清爽淡薄荷纸配深苔墨"
-        case .dusk: return "深夜海蓝纸配暖橙墨"
+        case .forest: return "深森林绿纸配浅鹅黄墨"
+        case .sky: return "晴空蓝纸配深松绿墨"
+        case .mint: return "淡薄荷纸配暗酒红墨"
+        case .dusk: return "深靛夜纸配暖橙墨"
+        case .sunlit: return "亮晨黄纸配森林绿墨"
+        case .terracotta: return "暖陶红纸配深赭墨"
         }
     }
 
-    var isDark: Bool {
+    public var isDark: Bool {
         switch self {
-        case .slateNight, .forest, .dusk: return true
-        case .cream, .kraft, .inkWash, .sky, .mint: return false
+        case .slateNight, .forest, .dusk:
+            return true
+        case .cream, .kraft, .inkWash, .sky, .mint, .sunlit, .terracotta:
+            return false
         }
     }
 
-    /// 纸面主色
-    var paper: Color {
+    /// 纸面主色（直接复用 Palette 共享纸面色，与 SurfacePalette 一纸一墨严格对齐）
+    public var paper: Color {
         switch self {
-        case .cream: return Color(hex: 0xFAF6EC)
+        case .cream: return Palette.paper
         case .kraft: return Color(hex: 0xE8D9BE)
         case .inkWash: return Color(hex: 0xF2F1EC)
-        case .slateNight: return Color(hex: 0x202226)
+        case .slateNight: return Palette.cave
         case .forest: return Palette.forestPaper
         case .sky: return Palette.skyPaper
         case .mint: return Palette.mintPaper
         case .dusk: return Palette.duskPaper
+        case .sunlit: return Palette.sunlitPaper
+        case .terracotta: return Palette.terracottaPaper
         }
     }
 
     /// 纸面内层衬底
-    var paperInner: Color {
+    public var paperInner: Color {
         switch self {
-        case .cream: return Color(hex: 0xFFFCF5)
+        case .cream: return Palette.cardPaper
         case .kraft: return Color(hex: 0xEFE1C9)
         case .inkWash: return Color(hex: 0xFBFBF8)
-        case .slateNight: return Color(hex: 0x2A2D33)
+        case .slateNight: return Palette.cardCave
         case .forest: return Palette.forestCard
         case .sky: return Palette.skyCard
         case .mint: return Palette.mintCard
         case .dusk: return Palette.duskCard
+        case .sunlit: return Palette.sunlitCard
+        case .terracotta: return Palette.terracottaCard
         }
     }
 
-    /// 墨色（正文与涂鸦统一单色）
-    var ink: Color {
+    /// 主墨色（正文、线条与涂鸦统一单色）
+    public var ink: Color {
         switch self {
-        case .cream: return Color(hex: 0x24211D)
+        case .cream: return Palette.ink
         case .kraft: return Color(hex: 0x3A2E1F)
         case .inkWash: return Color(hex: 0x26282B)
-        case .slateNight: return Color(hex: 0xF0ECE2)
+        case .slateNight: return Palette.chalk
         case .forest: return Palette.forestInk
         case .sky: return Palette.skyInk
         case .mint: return Palette.mintInk
         case .dusk: return Palette.duskInk
+        case .sunlit: return Palette.sunlitInk
+        case .terracotta: return Palette.terracottaInk
         }
     }
 
     /// 次要字色
-    var soft: Color {
+    public var soft: Color {
         switch self {
-        case .cream: return Color(hex: 0x6F675C)
+        case .cream: return Palette.inkSoft
         case .kraft: return Color(hex: 0x6F5C3F)
         case .inkWash: return Color(hex: 0x656B72)
-        case .slateNight: return Color(hex: 0xA4ACB6)
+        case .slateNight: return Palette.chalkSoft
         case .forest: return Palette.forestSoft
         case .sky: return Palette.skySoft
         case .mint: return Palette.mintSoft
         case .dusk: return Palette.duskSoft
+        case .sunlit: return Palette.sunlitSoft
+        case .terracotta: return Palette.terracottaSoft
         }
     }
 
     /// 印章/点缀色
-    var seal: Color {
+    public var seal: Color {
         switch self {
-        case .cream: return Color(hex: 0xB84623)
+        case .cream: return Palette.sealLight
         case .kraft: return Color(hex: 0x9F3B1D)
         case .inkWash: return Color(hex: 0xAE4C2E)
-        case .slateNight: return Color(hex: 0xE67A54)
+        case .slateNight: return Palette.sealDark
         case .forest: return Palette.forestSeal
         case .sky: return Palette.skySeal
         case .mint: return Palette.mintSeal
         case .dusk: return Palette.duskSeal
+        case .sunlit: return Palette.sunlitSeal
+        case .terracotta: return Palette.terracottaSeal
         }
     }
 
-    var grain: Color {
-        isDark ? Color.white.opacity(0.05) : Color(hex: 0x6B5F4C).opacity(0.065)
+    public var grain: Color {
+        ink.opacity(isDark ? 0.055 : 0.048)
     }
 
-    /// 从当前 App 的 PaperSurface 映射默认分享纸色。
-    static func from(surface: PaperSurface, colorScheme: ColorScheme) -> ShareCardTheme {
+    /// 从当前 App 的全部 9 套 `PaperSurface` 完整映射默认分享纸色。
+    public static func from(surface: PaperSurface, colorScheme: ColorScheme) -> ShareCardTheme {
         switch surface {
         case .paper: return .cream
         case .cave: return .slateNight
@@ -141,6 +161,8 @@ enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
         case .sky: return .sky
         case .mint: return .mint
         case .dusk: return .dusk
+        case .sunlit: return .sunlit
+        case .terracotta: return .terracotta
         case .system: return colorScheme == .dark ? .slateNight : .cream
         }
     }
@@ -148,14 +170,20 @@ enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - 卡片内容
 
-struct ShareCardContent: Equatable {
-    var wisdomText: String
-    var themeTitle: String
-    var dateLine: String
-    var noteText: String
-    var drawing: PKDrawing
+public struct ShareCardContent: Equatable {
+    public var wisdomText: String
+    public var themeTitle: String
+    public var dateLine: String
+    public var noteText: String
+    public var drawing: PKDrawing
 
-    init(wisdomText: String, themeTitle: String, dateLine: String, noteText: String, drawing: PKDrawing) {
+    public init(
+        wisdomText: String,
+        themeTitle: String,
+        dateLine: String,
+        noteText: String,
+        drawing: PKDrawing
+    ) {
         self.wisdomText = wisdomText
         self.themeTitle = themeTitle
         self.dateLine = dateLine
@@ -164,57 +192,75 @@ struct ShareCardContent: Equatable {
     }
 }
 
-// MARK: - 卡片本体（360×450 pt，@3x 导出即 1080×1350 px）
+// MARK: - 卡片本体（360×450 pt，@3x 导出即精确 1080×1350 px）
 
 @MainActor
-struct ShareCardView: View {
+public struct ShareCardView: View {
 
-    let content: ShareCardContent
-    let theme: ShareCardTheme
-    var showsDoodle: Bool = true
-    var showsNote: Bool = true
+    public let content: ShareCardContent
+    public let theme: ShareCardTheme
+    public var showsDoodle: Bool
+    public var showsNote: Bool
 
-    static let baseWidth: CGFloat = 360
-    static let baseHeight: CGFloat = 450
+    public static let baseWidth: CGFloat = 360
+    public static let baseHeight: CGFloat = 450
+
+    public init(
+        content: ShareCardContent,
+        theme: ShareCardTheme,
+        showsDoodle: Bool = true,
+        showsNote: Bool = true
+    ) {
+        self.content = content
+        self.theme = theme
+        self.showsDoodle = showsDoodle
+        self.showsNote = showsNote
+    }
 
     private var hasDoodle: Bool {
         showsDoodle && !content.drawing.strokes.isEmpty
     }
+
     private var noteToShow: String {
         showsNote ? content.noteText.trimmingCharacters(in: .whitespacesAndNewlines) : ""
     }
+
     private var hasNote: Bool { !noteToShow.isEmpty }
 
-    var body: some View {
+    public var body: some View {
         ZStack {
+            // 纯单色纸面 + 轻纸面颗粒
             theme.paper
-            PaperGrain(color: theme.grain, density: 90)
+            PaperGrain(color: theme.grain, density: 86)
 
-            // 手描外框（轻巧不厚重）
-            SketchFrame(wobble: 2.2, seed: 1.4)
-                .stroke(theme.ink.opacity(0.28), style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+            // 极轻手描纸边（保留 Grug 手绘呼吸感，不厚重）
+            SketchFrame(wobble: 2.0, seed: 1.4)
+                .stroke(
+                    theme.ink.opacity(0.22),
+                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
+                )
                 .padding(12)
 
             VStack(alignment: .leading, spacing: 14) {
                 topRow
 
-                // Grug 经典构图：有涂鸦时画作居中放在语录上方，成为这张纸的主插画
+                // Grug 经典留白构图：上半单色手绘涂鸦居中，无涂鸦则留出安静纸面
                 if hasDoodle {
                     DoodleMark(drawing: content.drawing, color: theme.ink)
                         .frame(maxWidth: .infinity)
-                        .frame(height: hasNote ? 112 : 148)
+                        .frame(height: hasNote ? 120 : 164)
                         .padding(.vertical, 2)
                 } else {
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 18)
                 }
 
                 statement
 
                 if hasNote {
-                    noteBox
+                    noteBlock
                 }
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 8)
 
                 bottomRow
             }
@@ -224,55 +270,56 @@ struct ShareCardView: View {
         .frame(width: Self.baseWidth, height: Self.baseHeight)
     }
 
-    // MARK: 顶部：日期 + 分类
+    // MARK: 顶部：手写日期 + 轻手绘分类印记
 
     private var topRow: some View {
         HStack(alignment: .center, spacing: 8) {
             if !content.dateLine.isEmpty {
                 Text(content.dateLine)
-                    .font(.system(size: 11, weight: .medium, design: .serif))
-                    .foregroundStyle(theme.seal)
+                    .font(GrugFont.fixed(size: 12.5))
+                    .tracking(0.2)
+                    .foregroundStyle(theme.soft)
                     .lineLimit(1)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(
-                        SketchFrame(wobble: 1.3, seed: 6.3)
-                            .stroke(theme.seal.opacity(0.75), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-                    )
             }
 
             Spacer(minLength: 0)
 
             if !content.themeTitle.isEmpty {
                 Text(content.themeTitle)
-                    .font(.system(size: 11, weight: .medium, design: .serif))
-                    .foregroundStyle(theme.soft)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .font(GrugFont.fixed(size: 11.5))
+                    .tracking(0.3)
+                    .foregroundStyle(theme.ink.opacity(0.82))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
                     .background(
                         SketchFrame(wobble: 1.2, seed: 8.2)
-                            .stroke(theme.soft.opacity(0.50), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+                            .stroke(
+                                theme.ink.opacity(0.36),
+                                style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
+                            )
                     )
             }
         }
     }
 
-    // MARK: 语录
+    // MARK: 手写大语录 + 细手绘下划线
 
     private var statement: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 11) {
             Text(content.wisdomText)
-                .font(.system(size: statementSize, weight: .semibold, design: .serif))
+                .font(GrugFont.fixed(size: statementSize))
+                .tracking(0.35)
                 .foregroundStyle(theme.ink)
-                .lineSpacing(7)
-                .kerning(0.4)
+                .lineSpacing(statementLineSpacing)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
 
             SketchUnderline(seed: 0.8)
-                .stroke(theme.seal.opacity(0.65), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                .frame(height: 5)
-                .padding(.trailing, 96)
+                .stroke(
+                    theme.ink.opacity(0.52),
+                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                )
+                .frame(width: 112, height: 5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -280,60 +327,82 @@ struct ShareCardView: View {
     private var statementSize: CGFloat {
         let count = content.wisdomText.count
         if hasDoodle && hasNote {
-            return count <= 20 ? 20 : 17
+            if count <= 18 { return 21 }
+            if count <= 28 { return 18.5 }
+            return 16.5
         }
-        if count <= 18 { return 25 }
-        if count <= 30 { return 21 }
-        return 18
+        if hasDoodle || hasNote {
+            if count <= 16 { return 25 }
+            if count <= 26 { return 21.5 }
+            return 18.5
+        }
+        if count <= 14 { return 29 }
+        if count <= 24 { return 25 }
+        return 21
     }
 
-    // MARK: 随感
+    private var statementLineSpacing: CGFloat {
+        statementSize >= 24 ? 9 : 7
+    }
 
-    private var noteBox: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("随感")
-                .font(.system(size: 10, weight: .medium, design: .serif))
-                .foregroundStyle(theme.soft)
-            Text(noteToShow)
-                .font(.system(size: 12, weight: .regular, design: .serif))
-                .foregroundStyle(theme.ink)
-                .lineSpacing(4)
-                .lineLimit(3)
-                .multilineTextAlignment(.leading)
+    // MARK: 单纸面无框手写随感
+
+    private var noteBlock: some View {
+        HStack(alignment: .top, spacing: 10) {
+            SketchLine(seed: 5.6)
+                .stroke(
+                    theme.ink.opacity(0.32),
+                    style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
+                )
+                .frame(width: 4)
+                .padding(.vertical, 2)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("随感")
+                    .font(GrugFont.fixed(size: 10.5))
+                    .tracking(0.3)
+                    .foregroundStyle(theme.soft)
+
+                Text(noteToShow)
+                    .font(GrugFont.fixed(size: 13.5))
+                    .tracking(0.2)
+                    .foregroundStyle(theme.ink.opacity(0.88))
+                    .lineSpacing(4.5)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+            }
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            SketchFrame(wobble: 1.4, seed: 5.6)
-                .fill(theme.paperInner.opacity(0.75))
-        )
-        .overlay(
-            SketchFrame(wobble: 1.4, seed: 5.6)
-                .stroke(theme.ink.opacity(0.20), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
-        )
+        .padding(.top, 2)
     }
 
-    // MARK: 底部：落款 + 阿砾
+    // MARK: 底部：手绘「小石记」印记 + 阿砾
 
     private var bottomRow: some View {
         HStack(alignment: .bottom, spacing: 12) {
-            HStack(spacing: 8) {
+            HStack(alignment: .center, spacing: 9) {
                 ZStack {
                     SketchFrame(wobble: 1.2, seed: 9.1)
-                        .fill(theme.seal.opacity(0.9))
+                        .fill(theme.seal.opacity(0.92))
+                    SketchFrame(wobble: 1.2, seed: 9.1)
+                        .stroke(
+                            theme.ink.opacity(0.35),
+                            style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round)
+                        )
                     Text("砾")
-                        .font(.system(size: 13, weight: .semibold, design: .serif))
+                        .font(GrugFont.fixed(size: 13))
                         .foregroundStyle(theme.paper)
                 }
                 .frame(width: 24, height: 24)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text("小石记")
-                        .font(.system(size: 13, weight: .semibold, design: .serif))
+                        .font(GrugFont.fixed(size: 14.5))
+                        .tracking(0.3)
                         .foregroundStyle(theme.ink)
                     Text("每天捡一块小石头")
-                        .font(.system(size: 9.5, weight: .regular, design: .serif))
+                        .font(GrugFont.fixed(size: 10.5))
+                        .tracking(0.2)
                         .foregroundStyle(theme.soft)
                 }
             }
@@ -341,10 +410,10 @@ struct ShareCardView: View {
             Spacer(minLength: 0)
 
             Aliyi(
-                size: 56,
+                size: 50,
                 mood: .calm,
                 lineColor: theme.ink,
-                bodyColor: theme.ink.opacity(0.10),
+                bodyColor: theme.ink.opacity(0.08),
                 showsStriations: true,
                 animated: false
             )
@@ -352,16 +421,21 @@ struct ShareCardView: View {
     }
 }
 
-// MARK: - 把 PKDrawing 印到卡片上
+// MARK: - 把 PKDrawing 单色印到卡片上
 
-/// 按实际笔画边界等比缩放并适配纸面墨色（修复 PKDrawing.image 非可选编译错误、裁切与浅深色反差问题）。
+/// 按实际笔画边界等比缩放并渲染为当前纸面的单色墨迹（`@3x` 清晰导出）。
 @MainActor
-struct DoodleMark: View {
+public struct DoodleMark: View {
 
-    let drawing: PKDrawing
-    let color: Color
+    public let drawing: PKDrawing
+    public let color: Color
 
-    var body: some View {
+    public init(drawing: PKDrawing, color: Color) {
+        self.drawing = drawing
+        self.color = color
+    }
+
+    public var body: some View {
         GeometryReader { geo in
             if geo.size.width > 2, geo.size.height > 2, !drawing.strokes.isEmpty {
                 let bounds = drawing.bounds
@@ -381,15 +455,15 @@ struct DoodleMark: View {
     }
 }
 
-// MARK: - 把卡片渲成图
+// MARK: - 把卡片渲成高清图
 
-/// 360×450 pt × 3.0 scale = 1080×1350 px 高清图，主线程耗时低、内存占用约 5.8 MB。
+/// 360×450 pt × 3.0 scale = 精确 1080×1350 px 高清图，主线程耗时低、内存占用约 5.8 MB。
 @MainActor
-struct ShareCardRenderer {
+public struct ShareCardRenderer {
 
-    static let scale: CGFloat = 3.0
+    public static let scale: CGFloat = 3.0
 
-    static func render(
+    public static func render(
         content: ShareCardContent,
         theme: ShareCardTheme,
         showsDoodle: Bool,
@@ -414,7 +488,7 @@ struct ShareCardRenderer {
 
 // MARK: - 预览
 
-#Preview("纸张主题") {
+#Preview("Grug 手写分享卡片 · 10 套纸面") {
     ScrollView {
         VStack(spacing: 20) {
             ForEach(ShareCardTheme.allCases) { theme in

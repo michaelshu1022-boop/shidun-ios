@@ -13,7 +13,7 @@ import Observation
 import WidgetKit
 #endif
 
-/// 纸面主题（Grug 式一纸一墨：跟随系统 / 白纸 / 暗洞 / 松林 / 晴空 / 薄荷 / 夜海）。
+/// 纸面主题（Grug 式一纸一墨：跟随系统 / 白纸 / 暗洞 / 松林 / 晴空 / 薄荷 / 夜海 / 晨黄 / 暖陶）。
 public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable {
     case system
     case paper
@@ -22,8 +22,15 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
     case sky
     case mint
     case dusk
+    case sunlit
+    case terracotta
 
     public var id: String { rawValue }
+
+    /// 不含「随系统」的全部纯色纸面列表（便于色点选择器与独立小组件配色使用）。
+    public static var solidSurfaces: [PaperSurface] {
+        [.paper, .cave, .forest, .sky, .mint, .dusk, .sunlit, .terracotta]
+    }
 
     public var title: String {
         switch self {
@@ -34,6 +41,23 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
         case .sky: return "晴空"
         case .mint: return "薄荷"
         case .dusk: return "夜海"
+        case .sunlit: return "晨黄"
+        case .terracotta: return "暖陶"
+        }
+    }
+
+    /// 简短纸面说明（用于换纸面选择器与无障碍朗读）。
+    public var subtitle: String {
+        switch self {
+        case .system: return "随浅色或深色外观切换"
+        case .paper: return "暖白纸面 · 暖墨"
+        case .cave: return "炭灰暗洞 · 米白粉笔"
+        case .forest: return "深松绿纸 · 浅鹅黄墨"
+        case .sky: return "晴空蓝纸 · 深松绿墨"
+        case .mint: return "淡薄荷纸 · 暗酒红墨"
+        case .dusk: return "深靛夜纸 · 暖橙墨"
+        case .sunlit: return "亮黄纸面 · 森林绿墨"
+        case .terracotta: return "暖陶红纸 · 深赭墨"
         }
     }
 
@@ -41,8 +65,50 @@ public enum PaperSurface: String, CaseIterable, Codable, Identifiable, Sendable 
     public var prefersDarkInterface: Bool? {
         switch self {
         case .system: return nil
-        case .paper, .sky, .mint: return false
+        case .paper, .sky, .mint, .sunlit, .terracotta: return false
         case .cave, .forest, .dusk: return true
+        }
+    }
+
+    /// 色点预览：纸面底色 24-bit HEX（`.system` 取暖白纸作为基准色）。
+    public var swatchPaperHex: UInt32 {
+        switch self {
+        case .system, .paper: return 0xFAF7F0
+        case .cave: return 0x181715
+        case .forest: return 0x034232
+        case .sky: return 0x76C5FF
+        case .mint: return 0xC7F9E4
+        case .dusk: return 0x0B0B1A
+        case .sunlit: return 0xFFDF00
+        case .terracotta: return 0xD9855D
+        }
+    }
+
+    /// 色点预览：主墨色 24-bit HEX。
+    public var swatchInkHex: UInt32 {
+        switch self {
+        case .system, .paper: return 0x24211D
+        case .cave: return 0xF0ECE2
+        case .forest: return 0xE6E2B3
+        case .sky: return 0x0A4035
+        case .mint: return 0x7D1E16
+        case .dusk: return 0xF28C38
+        case .sunlit: return 0x2B5B3B
+        case .terracotta: return 0x231610
+        }
+    }
+
+    /// 色点预览：印章强调色 24-bit HEX。
+    public var swatchSealHex: UInt32 {
+        switch self {
+        case .system, .paper: return 0xB0411E
+        case .cave: return 0xE6734D
+        case .forest: return 0xF5B971
+        case .sky: return 0x8C2512
+        case .mint: return 0x9E261B
+        case .dusk: return 0xFFB56B
+        case .sunlit: return 0x9C2D11
+        case .terracotta: return 0x5B1907
         }
     }
 }
@@ -87,6 +153,7 @@ public final class PreferencesStore {
         static let penWidth = "prefs.penWidth"
         static let haptics = "prefs.haptics"
         static let hasFinishedFirstRun = "prefs.hasFinishedFirstRun"
+        static let usesHandDrawnStatusBar = "prefs.usesHandDrawnStatusBar"
     }
 
     private let defaults: UserDefaults
@@ -135,6 +202,11 @@ public final class PreferencesStore {
         didSet { defaults.set(hasFinishedFirstRun, forKey: Key.hasFinishedFirstRun) }
     }
 
+    /// 是否启用 Grug 风格手绘顶部状态栏（默认开启，可在设置中切回系统状态栏）。
+    public var usesHandDrawnStatusBar: Bool {
+        didSet { defaults.set(usesHandDrawnStatusBar, forKey: Key.usesHandDrawnStatusBar) }
+    }
+
     // MARK: - 初始化
 
     public init(defaults: UserDefaults = AppGroup.defaults) {
@@ -152,6 +224,7 @@ public final class PreferencesStore {
 
         self.hapticsEnabled = defaults.object(forKey: Key.haptics) as? Bool ?? true
         self.hasFinishedFirstRun = defaults.object(forKey: Key.hasFinishedFirstRun) as? Bool ?? false
+        self.usesHandDrawnStatusBar = defaults.object(forKey: Key.usesHandDrawnStatusBar) as? Bool ?? true
     }
 
     // MARK: - 便利

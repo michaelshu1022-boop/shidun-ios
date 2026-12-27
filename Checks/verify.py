@@ -503,6 +503,406 @@ def check_swift() -> None:
 
 
 # ──────────────────────────────────────────────────────────────
+# 5. Grug 复刻：手写字体、Lottie 资产、pbxproj 完整性与 6 尺寸小组件
+# ──────────────────────────────────────────────────────────────
+
+_PBX_TOKEN_RE = re.compile(
+    r'/\*[\s\S]*?\*/'
+    r'|//[^\n]*'
+    r'|"(?:[^"\\\n]|\\.)*"'
+)
+
+
+def _strip_pbx_noise(src: str) -> str:
+    return _PBX_TOKEN_RE.sub(lambda m: '""' if m.group(0).startswith('"') else "", src)
+
+
+def _strip_pbx_comments(src: str) -> str:
+    return re.sub(r'/\*[\s\S]*?\*/|//[^\n]*', "", src)
+
+
+def _pbx_extract_block(text: str, start_idx: int) -> str:
+    """从 '{' 开始提取配平的 pbxproj 对象块。"""
+    depth = 0
+    in_str = False
+    esc = False
+    i = start_idx
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    return text[start_idx : i + 1]
+        i += 1
+    return text[start_idx:]
+
+
+def check_grug_integration() -> None:
+    # 5.1 手写字体与双 Info.plist UIAppFonts
+    font_name = "Yozai-Medium-SC.ttf"
+    font_path = ROOT / "Resources" / "Fonts" / font_name
+    font_license = ROOT / "Resources" / "Fonts" / "LICENSE-OFL.txt"
+    check(
+        font_path.is_file() and font_path.stat().st_size > 0,
+        f"手写字体 {font_name} 存在（{font_path.stat().st_size // 1024 if font_path.is_file() else 0} KB）",
+        f"缺少手写字体文件 Resources/Fonts/{font_name}",
+    )
+    if font_path.is_file():
+        magic = font_path.read_bytes()[:4]
+        check(
+            magic in (b"\x00\x01\x00\x00", b"OTTO", b"true"),
+            f"{font_name} TrueType/OpenType 文件头合法",
+            f"{font_name} 文件头异常: {magic!r}",
+        )
+    check(font_license.is_file(), "字体开源协议 Resources/Fonts/LICENSE-OFL.txt 存在", "缺少 Resources/Fonts/LICENSE-OFL.txt")
+
+    app_info = plistlib.loads((ROOT / "Resources" / "XiaoShiJi-Info.plist").read_bytes())
+    widget_info = plistlib.loads((ROOT / "Resources" / "XiaoShiJiWidget-Info.plist").read_bytes())
+    app_fonts = app_info.get("UIAppFonts", [])
+    widget_fonts = widget_info.get("UIAppFonts", [])
+    check(
+        isinstance(app_fonts, list) and font_name in app_fonts,
+        f"XiaoShiJi-Info.plist UIAppFonts 注册了 {font_name}",
+        f"XiaoShiJi-Info.plist UIAppFonts 缺少 {font_name}: {app_fonts}",
+    )
+    check(
+        isinstance(widget_fonts, list) and font_name in widget_fonts,
+        f"XiaoShiJiWidget-Info.plist UIAppFonts 注册了 {font_name}",
+        f"XiaoShiJiWidget-Info.plist UIAppFonts 缺少 {font_name}: {widget_fonts}",
+    )
+    check(
+        app_fonts == widget_fonts,
+        f"主 App 与小组件 Info.plist 的 UIAppFonts 一致：{app_fonts}",
+        f"主 App 与小组件 UIAppFonts 不一致：{app_fonts} vs {widget_fonts}",
+    )
+
+    grug_font_path = ROOT / "Sources" / "Shared" / "Support" / "GrugFont.swift"
+    if grug_font_path.is_file():
+        grug_font_src = grug_font_path.read_text(encoding="utf-8")
+        check(
+            f'"{font_name}"' in grug_font_src,
+            f"GrugFont.swift 注册文件名与 {font_name} 一致",
+            f"GrugFont.swift 中未找到 {font_name}",
+        )
+
+    # 5.2 Lottie 5 个标准 Bodymovin JSON 资产
+    lottie_dir = ROOT / "Resources" / "Lottie"
+    expected_lotties = [
+        "grug_buddy_idle.json",
+        "grug_sunrise.json",
+        "grug_sparkle.json",
+        "grug_draw_hint.json",
+        "grug_loading.json",
+    ]
+    required_bm_keys = {"v", "fr", "ip", "op", "w", "h", "layers"}
+    lottie_errors: list[str] = []
+    for fname in expected_lotties:
+        p = lottie_dir / fname
+        if not p.is_file():
+            lottie_errors.append(f"缺失 {fname}")
+            continue
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                lottie_errors.append(f"{fname}: 根对象不是 dict")
+                continue
+            missing_keys = sorted(required_bm_keys - set(data.keys()))
+            if missing_keys:
+                lottie_errors.append(f"{fname}: 缺少 Bodymovin 字段 {missing_keys}")
+                continue
+            if not isinstance(data["layers"], list) or len(data["layers"]) == 0:
+                lottie_errors.append(f"{fname}: layers 为空")
+            if not (data["fr"] > 0 and data["w"] > 0 and data["h"] > 0 and data["op"] > data["ip"]):
+                lottie_errors.append(f"{fname}: fr/w/h/ip/op 数值非法")
+        except Exception as exc:  # noqa: BLE001
+            lottie_errors.append(f"{fname}: {exc}")
+    check(
+        not lottie_errors,
+        f"Resources/Lottie 下 {len(expected_lotties)} 个动效均为合法 Bodymovin JSON（含 v/fr/ip/op/w/h/layers）",
+        f"Lottie JSON 校验失败: {lottie_errors}",
+    )
+
+    # 5.3 新增 Grug Swift 源文件存在性
+    expected_new_swift = [
+        "Sources/Shared/Support/GrugFont.swift",
+        "Sources/XiaoShiJi/LottieAnimationView.swift",
+        "Sources/XiaoShiJi/GrugStatusBar.swift",
+        "Sources/XiaoShiJi/GrugControls.swift",
+        "Sources/XiaoShiJi/GrugWelcomeView.swift",
+        "Sources/XiaoShiJiWidget/XiaoShiJiWidgetIntent.swift",
+    ]
+    missing_swift = [rel for rel in expected_new_swift if not (ROOT / rel).is_file()]
+    check(
+        not missing_swift,
+        f"Grug 复刻新增的 {len(expected_new_swift)} 个核心 Swift 文件均存在",
+        f"缺少新增 Swift 文件: {missing_swift}",
+    )
+
+    # 5.4 XiaoShiJi.xcodeproj/project.pbxproj 完整性与双 Target 校验
+    pbx_path = ROOT / "XiaoShiJi.xcodeproj" / "project.pbxproj"
+    check(pbx_path.is_file(), "XiaoShiJi.xcodeproj/project.pbxproj 存在", "缺少 XiaoShiJi.xcodeproj/project.pbxproj")
+    if pbx_path.is_file():
+        pbx_raw = pbx_path.read_text(encoding="utf-8")
+
+        # 括号配平
+        pbx_clean = _strip_pbx_noise(pbx_raw)
+        pairs = {"}": "{", ")": "("}
+        stack: list[str] = []
+        balanced = True
+        for ch in pbx_clean:
+            if ch in "{(":
+                stack.append(ch)
+            elif ch in "})":
+                if not stack or stack[-1] != pairs[ch]:
+                    balanced = False
+                    break
+                stack.pop()
+        check(balanced and not stack, "project.pbxproj 括号（{} 与 ()）严格配平", "project.pbxproj 括号不配平")
+
+        # 解析所有对象定义与 UUID 唯一性 / 零悬空引用
+        no_comments = _strip_pbx_comments(pbx_raw)
+        obj_def_re = re.compile(r"^\t\t([0-9A-F]{24})\s*=\s*\{", re.M)
+        defined_list = obj_def_re.findall(no_comments)
+        dup_uuids = [u for u, c in Counter(defined_list).items() if c > 1]
+        defined_set = set(defined_list)
+        check(
+            not dup_uuids and len(defined_set) > 0,
+            f"project.pbxproj 共定义 {len(defined_set)} 个 24 位大写 HEX UUID，无重复",
+            f"project.pbxproj 存在重复 UUID: {dup_uuids}",
+        )
+
+        # 提取对象体
+        objects: dict[str, str] = {}
+        for m in obj_def_re.finditer(no_comments):
+            uid = m.group(1)
+            objects[uid] = _pbx_extract_block(no_comments, m.end() - 1)
+
+        # 所有引用的 24 位 HEX UUID 都必须已定义
+        referenced_uuids = set(re.findall(r"\b([0-9A-F]{24})\b", no_comments))
+        dangling = sorted(referenced_uuids - defined_set)
+        check(not dangling, "project.pbxproj 零悬空 UUID 引用", f"project.pbxproj 存在悬空 UUID: {dangling}")
+
+        # 从 mainGroup 递归还原磁盘相对路径
+        main_group_m = re.search(r"mainGroup\s*=\s*([0-9A-F]{24})\s*;", no_comments)
+        file_ref_paths: dict[str, str] = {}
+        if main_group_m:
+            def walk_group(gid: str, prefix: Path) -> None:
+                body = objects.get(gid, "")
+                isa_m = re.search(r"isa\s*=\s*(\w+)\s*;", body)
+                isa = isa_m.group(1) if isa_m else ""
+                path_m = re.search(r'\bpath\s*=\s*(?:"([^"]+)"|([^;\s]+))\s*;', body)
+                rel = (path_m.group(1) or path_m.group(2)) if path_m else None
+                src_tree_m = re.search(r'\bsourceTree\s*=\s*(?:"([^"]+)"|([^;\s]+))\s*;', body)
+                src_tree = (src_tree_m.group(1) or src_tree_m.group(2)) if src_tree_m else ""
+                if isa in ("PBXGroup", "PBXVariantGroup"):
+                    cur = prefix / rel if rel else prefix
+                    ch_m = re.search(r"children\s*=\s*\(([\s\S]*?)\);", body)
+                    if ch_m:
+                        for cid in re.findall(r"\b([0-9A-F]{24})\b", ch_m.group(1)):
+                            walk_group(cid, cur)
+                elif isa == "PBXFileReference":
+                    if src_tree == "BUILT_PRODUCTS_DIR":
+                        return
+                    if rel:
+                        file_ref_paths[gid] = (prefix / rel).as_posix()
+
+            walk_group(main_group_m.group(1), Path())
+
+        # 所有非构建产物文件引用在磁盘上必须存在
+        missing_refs = sorted(p for p in file_ref_paths.values() if not (ROOT / p).exists())
+        check(
+            not missing_refs,
+            f"project.pbxproj 引用的 {len(file_ref_paths)} 个文件/资源在磁盘上均真实存在",
+            f"project.pbxproj 引用了不存在的磁盘路径: {missing_refs}",
+        )
+
+        # 磁盘 Swift 文件与 pbxproj 100% 对齐
+        disk_swift = {p.relative_to(ROOT).as_posix() for p in (ROOT / "Sources").rglob("*.swift")}
+        pbx_swift = {p for p in file_ref_paths.values() if p.endswith(".swift")}
+        only_disk = sorted(disk_swift - pbx_swift)
+        only_pbx = sorted(pbx_swift - disk_swift)
+        check(
+            disk_swift == pbx_swift,
+            f"磁盘 Swift 文件与 project.pbxproj 100% 一致（共 {len(disk_swift)} 个）",
+            f"Swift 文件与 pbxproj 不一致：仅磁盘 {only_disk}，仅 pbxproj {only_pbx}",
+        )
+
+        # 解析 buildFile -> fileRef 映射与双 target Sources / Resources Build Phase
+        build_file_to_ref: dict[str, str] = {}
+        for uid, body in objects.items():
+            if re.search(r"isa\s*=\s*PBXBuildFile\s*;", body):
+                ref_m = re.search(r"fileRef\s*=\s*([0-9A-F]{24})\s*;", body)
+                if ref_m:
+                    build_file_to_ref[uid] = ref_m.group(1)
+
+        def target_phase_paths(target_name: str, phase_isa: str) -> set[str]:
+            result: set[str] = set()
+            for body in objects.values():
+                if (
+                    re.search(r"isa\s*=\s*PBXNativeTarget\s*;", body)
+                    and re.search(rf'\bname\s*=\s*"?{re.escape(target_name)}"?\s*;', body)
+                ):
+                    ph_m = re.search(r"buildPhases\s*=\s*\(([\s\S]*?)\);", body)
+                    if not ph_m:
+                        continue
+                    for pid in re.findall(r"\b([0-9A-F]{24})\b", ph_m.group(1)):
+                        pbody = objects.get(pid, "")
+                        if re.search(rf"isa\s*=\s*{phase_isa}\s*;", pbody):
+                            fm = re.search(r"files\s*=\s*\(([\s\S]*?)\);", pbody)
+                            if fm:
+                                for bfid in re.findall(r"\b([0-9A-F]{24})\b", fm.group(1)):
+                                    fref = build_file_to_ref.get(bfid)
+                                    if fref and fref in file_ref_paths:
+                                        result.add(file_ref_paths[fref])
+                                    elif fref:
+                                        # PBXVariantGroup (e.g. Localizable.strings)
+                                        vbody = objects.get(fref, "")
+                                        nm = re.search(r'\bname\s*=\s*(?:"([^"]+)"|([^;\s]+))\s*;', vbody)
+                                        if nm:
+                                            result.add(nm.group(1) or nm.group(2))
+            return result
+
+        app_sources = target_phase_paths("XiaoShiJi", "PBXSourcesBuildPhase")
+        widget_sources = target_phase_paths("XiaoShiJiWidget", "PBXSourcesBuildPhase")
+        app_resources = target_phase_paths("XiaoShiJi", "PBXResourcesBuildPhase")
+        widget_resources = target_phase_paths("XiaoShiJiWidget", "PBXResourcesBuildPhase")
+
+        expected_app_new = {
+            "Sources/Shared/Support/GrugFont.swift",
+            "Sources/XiaoShiJi/LottieAnimationView.swift",
+            "Sources/XiaoShiJi/GrugStatusBar.swift",
+            "Sources/XiaoShiJi/GrugControls.swift",
+            "Sources/XiaoShiJi/GrugWelcomeView.swift",
+        }
+        check(
+            expected_app_new.issubset(app_sources)
+            and not any(p.startswith("Sources/XiaoShiJiWidget/") for p in app_sources),
+            f"XiaoShiJi target Sources 归属正确（共 {len(app_sources)} 个 Swift 文件）",
+            f"XiaoShiJi target Sources 缺失或越界：缺失 {sorted(expected_app_new - app_sources)}",
+        )
+
+        expected_widget_new = {
+            "Sources/Shared/Support/GrugFont.swift",
+            "Sources/XiaoShiJiWidget/XiaoShiJiWidgetIntent.swift",
+        }
+        forbidden_widget_swift = {
+            p
+            for p in widget_sources
+            if p.startswith("Sources/XiaoShiJi/")
+            or Path(p).name in {
+                "WisdomRecord.swift",
+                "WisdomRepository.swift",
+                "XiaoShiJiModelContainer.swift",
+                "ReadingSession.swift",
+                "StoneShelfItem.swift",
+            }
+        }
+        widget_bad_imports = [
+            p
+            for p in sorted(widget_sources)
+            if (ROOT / p).is_file()
+            and any(
+                imp in (ROOT / p).read_text(encoding="utf-8")
+                for imp in ("import SwiftData", "import PencilKit", "import Lottie")
+            )
+        ]
+        check(
+            expected_widget_new.issubset(widget_sources)
+            and not forbidden_widget_swift
+            and not widget_bad_imports,
+            f"XiaoShiJiWidget target Sources 归属准确且轻量（{len(widget_sources)} 个文件，无 SwiftData/PencilKit/Lottie）",
+            f"XiaoShiJiWidget Sources 异常：缺失 {sorted(expected_widget_new - widget_sources)}，禁用文件 {sorted(forbidden_widget_swift)}，禁用 import {widget_bad_imports}",
+        )
+
+        expected_app_res = {
+            f"Resources/Fonts/{font_name}",
+            "Resources/Fonts/LICENSE-OFL.txt",
+            *(f"Resources/Lottie/{fn}" for fn in expected_lotties),
+        }
+        expected_widget_res = {
+            f"Resources/Fonts/{font_name}",
+            "Resources/Fonts/LICENSE-OFL.txt",
+        }
+        widget_lottie_res = [p for p in widget_resources if "Lottie" in p]
+        check(
+            expected_app_res.issubset(app_resources),
+            "XiaoShiJi target Resources 包含手写字体、OFL 协议与全部 5 个 Lottie JSON",
+            f"XiaoShiJi target Resources 缺失: {sorted(expected_app_res - app_resources)}",
+        )
+        check(
+            expected_widget_res.issubset(widget_resources) and not widget_lottie_res,
+            "XiaoShiJiWidget target Resources 包含手写字体与 OFL 协议（且不含 Lottie）",
+            f"XiaoShiJiWidget Resources 异常：缺失 {sorted(expected_widget_res - widget_resources)}，多余 {widget_lottie_res}",
+        )
+
+        # 校验 Widget target 的 APPLICATION_EXTENSION_API_ONLY = YES 与 SUPPORTS_MACCATALYST = NO
+        widget_cfg_ok = False
+        for body in objects.values():
+            if (
+                re.search(r"isa\s*=\s*PBXNativeTarget\s*;", body)
+                and re.search(r'\bname\s*=\s*"?XiaoShiJiWidget"?\s*;', body)
+            ):
+                cl_m = re.search(r"buildConfigurationList\s*=\s*([0-9A-F]{24})\s*;", body)
+                if cl_m:
+                    cl_body = objects.get(cl_m.group(1), "")
+                    cfgs = re.findall(r"\b([0-9A-F]{24})\b", cl_body)
+                    cfg_bodies = [objects[c] for c in cfgs if c in objects and "XCBuildConfiguration" in objects[c]]
+                    widget_cfg_ok = bool(cfg_bodies) and all(
+                        "APPLICATION_EXTENSION_API_ONLY = YES;" in cb and "SUPPORTS_MACCATALYST = NO;" in cb
+                        for cb in cfg_bodies
+                    )
+        check(
+            widget_cfg_ok,
+            "XiaoShiJiWidget 构建配置保持 APPLICATION_EXTENSION_API_ONLY = YES 与 SUPPORTS_MACCATALYST = NO",
+            "XiaoShiJiWidget 缺少 APPLICATION_EXTENSION_API_ONLY = YES 或 SUPPORTS_MACCATALYST = NO",
+        )
+
+    # 5.5 小组件 6 种尺寸与 AppIntentConfiguration 校验
+    widget_swift_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiWidget.swift"
+    intent_swift_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiWidgetIntent.swift"
+    if widget_swift_path.is_file() and intent_swift_path.is_file():
+        w_src = widget_swift_path.read_text(encoding="utf-8")
+        i_src = intent_swift_path.read_text(encoding="utf-8")
+        check(
+            "AppIntentConfiguration(" in w_src and "AppIntentTimelineProvider" in w_src,
+            "XiaoShiJiWidget 使用 AppIntentConfiguration 与 AppIntentTimelineProvider",
+            "XiaoShiJiWidget 缺少 AppIntentConfiguration 或 AppIntentTimelineProvider",
+        )
+        check(
+            "WidgetConfigurationIntent" in i_src and "AppEnum" in i_src,
+            "XiaoShiJiWidgetIntent 定义了 WidgetConfigurationIntent 与纸色 AppEnum",
+            "XiaoShiJiWidgetIntent 缺少 WidgetConfigurationIntent 或 AppEnum",
+        )
+        required_families = [
+            ".systemSmall",
+            ".systemMedium",
+            ".systemLarge",
+            ".accessoryRectangular",
+            ".accessoryCircular",
+            ".accessoryInline",
+        ]
+        missing_families = [fam for fam in required_families if fam not in w_src]
+        check(
+            not missing_families,
+            f"XiaoShiJiWidget 完整支持全部 {len(required_families)} 种桌面与锁屏尺寸",
+            f"XiaoShiJiWidget 缺少小组件尺寸支持: {missing_families}",
+        )
+
+
+# ──────────────────────────────────────────────────────────────
 
 def main() -> int:
     print("小石记 · 离线自检\n" + "=" * 46)
@@ -514,6 +914,8 @@ def main() -> int:
     check_resources()
     print("[4] Swift 源文件体检")
     check_swift()
+    print("[5] Grug 复刻：字体、Lottie、pbxproj 与 6 尺寸小组件")
+    check_grug_integration()
 
     print("\n".join(notes))
     print("=" * 46)

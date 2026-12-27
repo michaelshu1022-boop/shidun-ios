@@ -41,6 +41,22 @@
 		A7B8C9D0E1F2A3B4C5D6E703 /* GrugIcons.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = A7B8C9D0E1F2A3B4C5D6E701 /* GrugIcons.swift */; };
 		AF537C5B98AC57057CEE3678 /* DailyWisdom.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = C3EF29A228D37362B6A23575 /* DailyWisdom.swift */; };
 		B4FC2DAC5127BE01045B08E3 /* Theme.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = DB04E09E0E64C87EED13214C /* Theme.swift */; };
+		B8C9D0E1F2A3B4C5D6E7F821 /* GrugFont.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F801 /* GrugFont.swift */; };
+		B8C9D0E1F2A3B4C5D6E7F822 /* GrugFont.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F801 /* GrugFont.swift */; };
+		B8C9D0E1F2A3B4C5D6E7F823 /* GrugControls.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F802 /* GrugControls.swift */; };
+		B8C9D0E1F2A3B4C5D6E7F824 /* GrugStatusBar.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F803 /* GrugStatusBar.swift */; };
+		B8C9D0E1F2A3B4C5D6E7F825 /* GrugWelcomeView.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F804 /* GrugWelcomeView.swift */; };
+		B8C9D0E1F2A3B4C5D6E7F826 /* LottieAnimationView.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F805 /* LottieAnimationView.swift */; };
+		B8C9D0E1F2A3B4C5D6E7F827 /* XiaoShiJiWidgetIntent.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F806 /* XiaoShiJiWidgetIntent.swift */; };
+		B8C9D0E1F2A3B4C5D6E7F828 /* Yozai-Medium-SC.ttf in Resources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F807 /* Yozai-Medium-SC.ttf */; };
+		B8C9D0E1F2A3B4C5D6E7F829 /* Yozai-Medium-SC.ttf in Resources-widget */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F807 /* Yozai-Medium-SC.ttf */; };
+		B8C9D0E1F2A3B4C5D6E7F82A /* LICENSE-OFL.txt in Resources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F808 /* LICENSE-OFL.txt */; };
+		B8C9D0E1F2A3B4C5D6E7F82B /* LICENSE-OFL.txt in Resources-widget */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F808 /* LICENSE-OFL.txt */; };
+		B8C9D0E1F2A3B4C5D6E7F82C /* grug_buddy_idle.json in Resources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F809 /* grug_buddy_idle.json */; };
+		B8C9D0E1F2A3B4C5D6E7F82D /* grug_draw_hint.json in Resources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F80A /* grug_draw_hint.json */; };
+		B8C9D0E1F2A3B4C5D6E7F82E /* grug_loading.json in Resources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F80B /* grug_loading.json */; };
+		B8C9D0E1F2A3B4C5D6E7F82F /* grug_sparkle.json in Resources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F80C /* grug_sparkle.json */; };
+		B8C9D0E1F2A3B4C5D6E7F830 /* grug_sunrise.json in Resources-app */ = {isa = PBXBuildFile; fileRef = B8C9D0E1F2A3B4C5D6E7F80D /* grug_sunrise.json */; };
 		BC5923805BEFB23FBB7A1C70 /* ShelfScreen.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 55EE8B537E859395911E7931 /* ShelfScreen.swift */; };
 		BFE531C887E0A20FC9AF3274 /* WisdomRepository.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 0535C2679A17F26F116D0D82 /* WisdomRepository.swift */; };
 		C317EC4E47C390B42F5C2A17 /* Theme.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = DB04E09E0E64C87EED13214C /* Theme.swift */; };
@@ -107,6 +123,19 @@
 		9A8BC02E6B05B4F2AEC1F940 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		A7B8C9D0E1F2A3B4C5D6E701 /* GrugIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrugIcons.swift; sourceTree = "<group>"; };
 		B15F70D11646B685478CA939 /* ReadingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingSession.swift; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F801 /* GrugFont.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrugFont.swift; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F802 /* GrugControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrugControls.swift; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F803 /* GrugStatusBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrugStatusBar.swift; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F804 /* GrugWelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrugWelcomeView.swift; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F805 /* LottieAnimationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LottieAnimationView.swift; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F806 /* XiaoShiJiWidgetIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaoShiJiWidgetIntent.swift; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F807 /* Yozai-Medium-SC.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Yozai-Medium-SC.ttf"; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F808 /* LICENSE-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "LICENSE-OFL.txt"; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F809 /* grug_buddy_idle.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = grug_buddy_idle.json; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F80A /* grug_draw_hint.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = grug_draw_hint.json; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F80B /* grug_loading.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = grug_loading.json; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F80C /* grug_sparkle.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = grug_sparkle.json; sourceTree = "<group>"; };
+		B8C9D0E1F2A3B4C5D6E7F80D /* grug_sunrise.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = grug_sunrise.json; sourceTree = "<group>"; };
 		BD4C6B7DD58EEA3AC8814C5D /* StoneShelfItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoneShelfItem.swift; sourceTree = "<group>"; };
 		C3050F86AC2FA6F9C000B40A /* Aliyi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Aliyi.swift; sourceTree = "<group>"; };
 		C3EF29A228D37362B6A23575 /* DailyWisdom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyWisdom.swift; sourceTree = "<group>"; };
@@ -151,6 +180,7 @@
 			children = (
 				02881A3E899EC54597497B06 /* AppGroup.swift */,
 				682E9D45FF0AD2D73177BA63 /* DateLabels.swift */,
+				B8C9D0E1F2A3B4C5D6E7F801 /* GrugFont.swift */,
 				A7B8C9D0E1F2A3B4C5D6E701 /* GrugIcons.swift */,
 				DB04E09E0E64C87EED13214C /* Theme.swift */,
 			);
@@ -187,6 +217,10 @@
 				079EBC1371F239E33C27C2BC /* DoodleCanvas.swift */,
 				EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */,
 				879D0D23F7D2113121680D57 /* DoodlePad.swift */,
+				B8C9D0E1F2A3B4C5D6E7F802 /* GrugControls.swift */,
+				B8C9D0E1F2A3B4C5D6E7F803 /* GrugStatusBar.swift */,
+				B8C9D0E1F2A3B4C5D6E7F804 /* GrugWelcomeView.swift */,
+				B8C9D0E1F2A3B4C5D6E7F805 /* LottieAnimationView.swift */,
 				DABB7E285A98772AC5167118 /* ReminderScheduler.swift */,
 				4EA91FF844F343F61CD7EF08 /* ReminderSettingsSheet.swift */,
 				8B106E7EEF250D5A4615C69B /* RootView.swift */,
@@ -205,6 +239,7 @@
 			children = (
 				2AF82BE4318B1C93B5DBBC89 /* XiaoShiJiWidget.swift */,
 				02AAD967828C0B1A15DAAD42 /* XiaoShiJiWidgetBundle.swift */,
+				B8C9D0E1F2A3B4C5D6E7F806 /* XiaoShiJiWidgetIntent.swift */,
 			);
 			path = XiaoShiJiWidget;
 			sourceTree = "<group>";
@@ -214,6 +249,8 @@
 			children = (
 				803BBA398FFC914281D54DA1 /* Assets.xcassets */,
 				501E5A56CDFBF72D273F5DDC /* WidgetAssets.xcassets */,
+				B8C9D0E1F2A3B4C5D6E7F810 /* Fonts */,
+				B8C9D0E1F2A3B4C5D6E7F811 /* Lottie */,
 				2169AECD7614A5BD0AE67C4F /* XiaoShiJi-Info.plist */,
 				1EA460E3AB6113830F27CFBA /* XiaoShiJiWidget-Info.plist */,
 				6B33B52438091151A1A0D607 /* XiaoShiJi.entitlements */,
@@ -240,6 +277,27 @@
 				FF0A5B22191CF2E1B3C39C3A /* XiaoShiJiWidget.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		B8C9D0E1F2A3B4C5D6E7F810 /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				B8C9D0E1F2A3B4C5D6E7F807 /* Yozai-Medium-SC.ttf */,
+				B8C9D0E1F2A3B4C5D6E7F808 /* LICENSE-OFL.txt */,
+			);
+			path = Fonts;
+			sourceTree = "<group>";
+		};
+		B8C9D0E1F2A3B4C5D6E7F811 /* Lottie */ = {
+			isa = PBXGroup;
+			children = (
+				B8C9D0E1F2A3B4C5D6E7F809 /* grug_buddy_idle.json */,
+				B8C9D0E1F2A3B4C5D6E7F80A /* grug_draw_hint.json */,
+				B8C9D0E1F2A3B4C5D6E7F80B /* grug_loading.json */,
+				B8C9D0E1F2A3B4C5D6E7F80C /* grug_sparkle.json */,
+				B8C9D0E1F2A3B4C5D6E7F80D /* grug_sunrise.json */,
+			);
+			path = Lottie;
 			sourceTree = "<group>";
 		};
 		B8E3C0D5EFB3814AC131C643 /*  */ = {
@@ -336,6 +394,13 @@
 				7D04A0FB97FAB0BCDBD160DE /* Assets.xcassets in Resources-app */,
 				05473126C9EA34D52F7BBCC4 /* Localizable.strings in Resources-app */,
 				313C6E59BF7E340685C067A5 /* PrivacyInfo.xcprivacy in Resources-app */,
+				B8C9D0E1F2A3B4C5D6E7F828 /* Yozai-Medium-SC.ttf in Resources-app */,
+				B8C9D0E1F2A3B4C5D6E7F82A /* LICENSE-OFL.txt in Resources-app */,
+				B8C9D0E1F2A3B4C5D6E7F82C /* grug_buddy_idle.json in Resources-app */,
+				B8C9D0E1F2A3B4C5D6E7F82D /* grug_draw_hint.json in Resources-app */,
+				B8C9D0E1F2A3B4C5D6E7F82E /* grug_loading.json in Resources-app */,
+				B8C9D0E1F2A3B4C5D6E7F82F /* grug_sparkle.json in Resources-app */,
+				B8C9D0E1F2A3B4C5D6E7F830 /* grug_sunrise.json in Resources-app */,
 			);
 			runOnlyForDeploymentPostprocessing = "0";
 		};
@@ -346,6 +411,8 @@
 				FF2514CDFCD1E0166B3DD4B2 /* WidgetAssets.xcassets in Resources-widget */,
 				9DE6CCFC806214B479044F9E /* Localizable.strings in Resources-widget */,
 				6E850F8136234B9C894946D2 /* PrivacyInfo.xcprivacy in Resources-widget */,
+				B8C9D0E1F2A3B4C5D6E7F829 /* Yozai-Medium-SC.ttf in Resources-widget */,
+				B8C9D0E1F2A3B4C5D6E7F82B /* LICENSE-OFL.txt in Resources-widget */,
 			);
 			runOnlyForDeploymentPostprocessing = "0";
 		};
@@ -368,12 +435,17 @@
 				97BBCFCBB1B07320C1E2A8BE /* XiaoShiJiModelContainer.swift in Sources-app */,
 				118B1BCACA0B5E5E69DA0519 /* AppGroup.swift in Sources-app */,
 				348C0FA26E9BC7AC1E9802EC /* DateLabels.swift in Sources-app */,
+				B8C9D0E1F2A3B4C5D6E7F821 /* GrugFont.swift in Sources-app */,
 				A7B8C9D0E1F2A3B4C5D6E702 /* GrugIcons.swift in Sources-app */,
 				B4FC2DAC5127BE01045B08E3 /* Theme.swift in Sources-app */,
 				0D4BE52022E6AC15AF78469A /* Aliyi.swift in Sources-app */,
 				79FB90D073F3550712BA0492 /* DoodleCanvas.swift in Sources-app */,
 				FAC392C2671EF4C754A67FE4 /* DoodleInk.swift in Sources-app */,
 				DC905A27E74D0139ED119428 /* DoodlePad.swift in Sources-app */,
+				B8C9D0E1F2A3B4C5D6E7F823 /* GrugControls.swift in Sources-app */,
+				B8C9D0E1F2A3B4C5D6E7F824 /* GrugStatusBar.swift in Sources-app */,
+				B8C9D0E1F2A3B4C5D6E7F825 /* GrugWelcomeView.swift in Sources-app */,
+				B8C9D0E1F2A3B4C5D6E7F826 /* LottieAnimationView.swift in Sources-app */,
 				F546A9CA9A3BEAC614ACCEB0 /* ReminderScheduler.swift in Sources-app */,
 				40C03E8CB5D2A0DF730DC3E4 /* ReminderSettingsSheet.swift in Sources-app */,
 				2ED7782F5725B25CF3854B86 /* RootView.swift in Sources-app */,
@@ -396,10 +468,12 @@
 				0F5E173340764091CA447AFC /* Preferences.swift in Sources-widget */,
 				21AC5FE9AF25984F695FD114 /* AppGroup.swift in Sources-widget */,
 				2002CEF45E8FC1DFE3B5CEF3 /* DateLabels.swift in Sources-widget */,
+				B8C9D0E1F2A3B4C5D6E7F822 /* GrugFont.swift in Sources-widget */,
 				A7B8C9D0E1F2A3B4C5D6E703 /* GrugIcons.swift in Sources-widget */,
 				C317EC4E47C390B42F5C2A17 /* Theme.swift in Sources-widget */,
 				C8BD0BB6BCF3DC6212BE4383 /* XiaoShiJiWidget.swift in Sources-widget */,
 				39AC2C978EB77F885B0CD1DA /* XiaoShiJiWidgetBundle.swift in Sources-widget */,
+				B8C9D0E1F2A3B4C5D6E7F827 /* XiaoShiJiWidgetIntent.swift in Sources-widget */,
 			);
 			runOnlyForDeploymentPostprocessing = "0";
 		};

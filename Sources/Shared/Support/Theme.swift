@@ -19,34 +19,48 @@ public enum Palette {
     /// 米白（深色正文）
     public static let chalk = Color(hex: 0xF0ECE2)
 
-    // Grug 经典纯色纸面（一纸一墨，均校验 WCAG AA ≥ 4.5:1）
-    /// 松林（深森林绿纸 + 暖米白墨）
-    public static let forestPaper = Color(hex: 0x1E4633)
-    public static let forestCard = Color(hex: 0x25523D)
-    public static let forestInk = Color(hex: 0xF4EFE2)
-    public static let forestSoft = Color(hex: 0xC6D9CC)
-    public static let forestSeal = Color(hex: 0xF2B880)
+    // Grug 经典纯色纸面（对齐官方实机截图色值，一纸一墨，全部校验 WCAG AA ≥ 4.5:1）
+    /// 松林（深松绿纸 + 浅鹅黄墨）
+    public static let forestPaper = Color(hex: 0x034232)
+    public static let forestCard = Color(hex: 0x07523F)
+    public static let forestInk = Color(hex: 0xE6E2B3)
+    public static let forestSoft = Color(hex: 0xBCC5A6)
+    public static let forestSeal = Color(hex: 0xF5B971)
 
-    /// 晴空（天蓝纸 + 深海墨）
-    public static let skyPaper = Color(hex: 0x89C2EB)
-    public static let skyCard = Color(hex: 0x99CCF0)
-    public static let skyInk = Color(hex: 0x142230)
-    public static let skySoft = Color(hex: 0x243B52)
-    public static let skySeal = Color(hex: 0x8F2D14)
+    /// 晴空（晴空蓝纸 + 深松绿墨）
+    public static let skyPaper = Color(hex: 0x76C5FF)
+    public static let skyCard = Color(hex: 0x8CD0FF)
+    public static let skyInk = Color(hex: 0x0A4035)
+    public static let skySoft = Color(hex: 0x165246)
+    public static let skySeal = Color(hex: 0x8C2512)
 
-    /// 薄荷（淡薄荷绿纸 + 深苔墨）
-    public static let mintPaper = Color(hex: 0xD8EFE2)
-    public static let mintCard = Color(hex: 0xE4F5EC)
-    public static let mintInk = Color(hex: 0x1B3327)
-    public static let mintSoft = Color(hex: 0x3A5B4B)
-    public static let mintSeal = Color(hex: 0xA93B1A)
+    /// 薄荷（淡薄荷绿纸 + 暗酒红墨，还原 Grug 官方撞色）
+    public static let mintPaper = Color(hex: 0xC7F9E4)
+    public static let mintCard = Color(hex: 0xD6FBEB)
+    public static let mintInk = Color(hex: 0x7D1E16)
+    public static let mintSoft = Color(hex: 0x6E312B)
+    public static let mintSeal = Color(hex: 0x9E261B)
 
-    /// 夜海（深海蓝纸 + 暖橙墨，致敬 Grug 招牌橙黑夜色）
-    public static let duskPaper = Color(hex: 0x16213A)
-    public static let duskCard = Color(hex: 0x1E2C4D)
-    public static let duskInk = Color(hex: 0xF69D59)
-    public static let duskSoft = Color(hex: 0xD4A882)
-    public static let duskSeal = Color(hex: 0xFFBC7D)
+    /// 夜海（深靛黑纸 + 暖橙墨，还原 Grug 招牌橙黑夜色）
+    public static let duskPaper = Color(hex: 0x0B0B1A)
+    public static let duskCard = Color(hex: 0x14142B)
+    public static let duskInk = Color(hex: 0xF28C38)
+    public static let duskSoft = Color(hex: 0xCCA07A)
+    public static let duskSeal = Color(hex: 0xFFB56B)
+
+    /// 晨黄（亮黄纸面 + 森林绿墨，还原 Grug 招牌黄色大号涂鸦小组件）
+    public static let sunlitPaper = Color(hex: 0xFFDF00)
+    public static let sunlitCard = Color(hex: 0xFFE73B)
+    public static let sunlitInk = Color(hex: 0x2B5B3B)
+    public static let sunlitSoft = Color(hex: 0x3A6146)
+    public static let sunlitSeal = Color(hex: 0x9C2D11)
+
+    /// 暖陶（暖陶红纸 + 深赭墨，WCAG AA ≥ 4.5:1）
+    public static let terracottaPaper = Color(hex: 0xD9855D)
+    public static let terracottaCard = Color(hex: 0xE29671)
+    public static let terracottaInk = Color(hex: 0x231610)
+    public static let terracottaSoft = Color(hex: 0x42281C)
+    public static let terracottaSeal = Color(hex: 0x5B1907)
 
     // 强调
     /// 石头皮灰（次要文字、线条）
@@ -88,26 +102,34 @@ public enum Metrics {
     public static let itemGap: CGFloat = 12
 }
 
-/// 字体：使用支持动态字体（Dynamic Type）的系统语义字阶，离线可用且满足无障碍大字号缩放。
+/// 字体：全部路由至 `GrugFont` 手绘字体体系，离线可用、支持 Dynamic Type 与无障碍缩放。
 /// 使用 computed `static var` 兼容 Xcode 15.4 严格并发检查（iOS 17 SDK 中 Font 尚未标记 Sendable）。
 public enum TypeStyle {
+    /// 欢迎页 / 封面超大标题。
+    public static var hero: Font { GrugFont.hero }
     /// 今日这句（大字）。
-    public static var statement: Font { .system(.title, design: .serif, weight: .medium) }
+    public static var statement: Font { GrugFont.statement }
     /// 今日这句（小屏/长句时使用）。
-    public static var statementCompact: Font { .system(.title2, design: .serif, weight: .medium) }
+    public static var statementCompact: Font { GrugFont.statementCompact }
     /// 页面标题。
-    public static var title: Font { .system(.title2, design: .serif, weight: .semibold) }
+    public static var title: Font { GrugFont.title }
     /// 小节标题。
-    public static var sectionTitle: Font { .system(.headline, design: .serif, weight: .semibold) }
+    public static var sectionTitle: Font { GrugFont.sectionTitle }
     /// 正文。
-    public static var body: Font { .system(.body) }
+    public static var body: Font { GrugFont.body }
+    /// 个人随感 / 轻量笔记。
+    public static var note: Font { GrugFont.note }
     /// 次要说明。
-    public static var footnote: Font { .system(.footnote) }
+    public static var footnote: Font { GrugFont.caption }
+    /// 次要说明（与 `GrugFont.caption` 对齐）。
+    public static var caption: Font { GrugFont.caption }
     /// 印章/标签。
-    public static var label: Font { .system(.caption, weight: .medium) }
+    public static var label: Font { GrugFont.label }
+    /// 极小落款/角标。
+    public static var micro: Font { GrugFont.micro }
 }
 
-// MARK: - 外观（支持全 7 套 Grug 一纸一墨配色）
+// MARK: - 外观（支持全 9 套 Grug 一纸一墨配色）
 
 /// 任意 PaperSurface + ColorScheme 解析出的一套完整纸面配色。
 public struct SurfacePalette: Sendable {
@@ -150,7 +172,7 @@ public struct SurfacePalette: Sendable {
             soft = Palette.forestSoft
             seal = Palette.forestSeal
             isDark = true
-            inkHex = 0xF4EFE2
+            inkHex = 0xE6E2B3
         case .sky:
             background = Palette.skyPaper
             card = Palette.skyCard
@@ -158,7 +180,7 @@ public struct SurfacePalette: Sendable {
             soft = Palette.skySoft
             seal = Palette.skySeal
             isDark = false
-            inkHex = 0x142230
+            inkHex = 0x0A4035
         case .mint:
             background = Palette.mintPaper
             card = Palette.mintCard
@@ -166,7 +188,7 @@ public struct SurfacePalette: Sendable {
             soft = Palette.mintSoft
             seal = Palette.mintSeal
             isDark = false
-            inkHex = 0x1B3327
+            inkHex = 0x7D1E16
         case .dusk:
             background = Palette.duskPaper
             card = Palette.duskCard
@@ -174,7 +196,23 @@ public struct SurfacePalette: Sendable {
             soft = Palette.duskSoft
             seal = Palette.duskSeal
             isDark = true
-            inkHex = 0xF69D59
+            inkHex = 0xF28C38
+        case .sunlit:
+            background = Palette.sunlitPaper
+            card = Palette.sunlitCard
+            ink = Palette.sunlitInk
+            soft = Palette.sunlitSoft
+            seal = Palette.sunlitSeal
+            isDark = false
+            inkHex = 0x2B5B3B
+        case .terracotta:
+            background = Palette.terracottaPaper
+            card = Palette.terracottaCard
+            ink = Palette.terracottaInk
+            soft = Palette.terracottaSoft
+            seal = Palette.terracottaSeal
+            isDark = false
+            inkHex = 0x231610
         case .system:
             if colorScheme == .dark {
                 background = Palette.cave
@@ -204,6 +242,15 @@ public struct SurfacePalette: Sendable {
 
     /// 纸面颗粒色。
     public var grain: Color { ink.opacity(isDark ? 0.06 : 0.045) }
+}
+
+public extension PaperSurface {
+    /// 色点预览：纸面底色。
+    var swatchPaperColor: Color { Color(hex: swatchPaperHex) }
+    /// 色点预览：主墨色。
+    var swatchInkColor: Color { Color(hex: swatchInkHex) }
+    /// 色点预览：印章色。
+    var swatchSealColor: Color { Color(hex: swatchSealHex) }
 }
 
 public extension View {

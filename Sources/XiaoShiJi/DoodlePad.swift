@@ -3,9 +3,10 @@
 //
 //  Grug 式直画画板：
 //   · inlineGrug 模式（今日页）：直接融入整张纸面上半屏，无厚重边框，打开即画，
-//     空画布时显示 Grug 招牌手绘弯箭头 + 轻提示；开始画或点工具按钮时呼出极简手绘工具条；
+//     空画布时显示 Grug 手绘提示与引导动效；开始画或点工具按钮时呼出极简手绘工具条；
 //   · embedded 模式（石匣详情页）：带手描框的独立草稿纸。
-//  全面 @MainActor 隔离，清空操作注册到 undoManager 支持撤销，无重复落盘。
+//  全量路由至 GrugFont 与 GrugPressStyle，保持 44pt 触控热区、@MainActor 隔离，
+//  清空操作经 Data + MainActor.assumeIsolated 注册到 undoManager 支持撤销，无重复落盘。
 //
 
 import SwiftUI
@@ -152,21 +153,26 @@ struct DoodlePad: View {
         VStack(spacing: 6) {
             if style == .inlineGrug {
                 Text(isEditable ? "在这儿画两笔，送给今天" : "这一天留白着")
-                    .font(TypeStyle.footnote)
-                    .foregroundStyle(palette.soft.opacity(0.72))
+                    .grugText(.caption)
+                    .foregroundStyle(palette.soft.opacity(0.75))
                 if isEditable {
-                    GrugIcon(.arrowCurveDown, size: 28, lineWidth: 1.6)
-                        .foregroundStyle(palette.soft.opacity(0.55))
+                    GrugLottieView(
+                        .drawHint,
+                        loopMode: .loop,
+                        tintColor: palette.soft.opacity(0.68)
+                    )
+                    .frame(width: 60, height: 60)
+                    .accessibilityHidden(true)
                 }
             } else {
                 Text("在这儿画点什么吧。")
-                    .font(TypeStyle.footnote)
+                    .grugText(.caption)
                     .foregroundStyle(palette.soft.opacity(0.75))
             }
         }
     }
 
-    /// Grug 直画画布右下角的极轻悬浮控制：撤销 / 呼出画笔条。
+    /// Grug 直画画布右下角的极轻悬浮控制：撤销 / 呼出画笔条（均保持 44pt 触控热区）。
     private var inlineCanvasControls: some View {
         HStack(spacing: 4) {
             if undoAvailable {
@@ -175,10 +181,10 @@ struct DoodlePad: View {
                 } label: {
                     GrugIcon(.undo, size: 16)
                         .foregroundStyle(palette.soft)
-                        .frame(minWidth: 40, minHeight: 40)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.grugPress)
                 .accessibilityLabel("撤销上一笔")
             }
 
@@ -192,7 +198,7 @@ struct DoodlePad: View {
                 HStack(spacing: 5) {
                     GrugIcon(showsToolbar ? .chevronUp : tool.grugIcon, size: 15)
                     Text(showsToolbar ? "收起画笔" : "画笔")
-                        .font(TypeStyle.label)
+                        .grugText(.label)
                 }
                 .foregroundStyle(showsToolbar ? palette.seal : palette.soft)
                 .padding(.horizontal, 10)
@@ -206,9 +212,10 @@ struct DoodlePad: View {
                     )
                     .padding(2)
                 )
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.grugPress)
             .accessibilityLabel(showsToolbar ? "收起画笔工具" : "展开画笔工具")
         }
     }
@@ -227,7 +234,7 @@ struct DoodlePad: View {
                     }
                 }
                 .padding(.horizontal, 2)
-                .padding(.vertical, 3)
+                .padding(.vertical, 2)
             }
 
             HStack(spacing: 6) {
@@ -261,13 +268,13 @@ struct DoodlePad: View {
                         HStack(spacing: 6) {
                             GrugIcon(.chevronUp, size: 14)
                             Text("收起画布")
-                                .font(TypeStyle.label)
+                                .grugText(.label)
                         }
                         .foregroundStyle(palette.soft)
-                        .frame(minHeight: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.grugPress)
                     .accessibilityLabel("收起画布")
                 }
             }
@@ -283,11 +290,11 @@ struct DoodlePad: View {
             HStack(spacing: 5) {
                 GrugIcon(item.grugIcon, size: 14)
                 Text(item.title)
-                    .font(TypeStyle.label)
+                    .grugText(.label)
             }
             .foregroundStyle(selected ? palette.seal : palette.soft)
             .padding(.horizontal, 12)
-            .frame(minHeight: 40)
+            .frame(minHeight: 38)
             .background(
                 SketchCardBackground(
                     fill: selected ? palette.seal.opacity(0.12) : palette.card.opacity(0.7),
@@ -297,9 +304,10 @@ struct DoodlePad: View {
                 )
                 .padding(3)
             )
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.grugPress)
         .accessibilityLabel(item.hint)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -336,7 +344,7 @@ struct DoodlePad: View {
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.grugPress)
         .accessibilityLabel("墨水：\(item.title)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -348,10 +356,10 @@ struct DoodlePad: View {
             preferences.penWidth = item
         } label: {
             Text(item.title)
-                .font(TypeStyle.label)
+                .grugText(.label)
                 .foregroundStyle(selected ? palette.background : palette.soft)
                 .padding(.horizontal, 11)
-                .frame(minHeight: 40)
+                .frame(minHeight: 38)
                 .background(
                     SketchCardBackground(
                         fill: selected ? palette.ink : palette.card.opacity(0.7),
@@ -361,9 +369,10 @@ struct DoodlePad: View {
                     )
                     .padding(3)
                 )
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.grugPress)
         .accessibilityLabel("笔粗：\(item.title)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -389,7 +398,7 @@ struct DoodlePad: View {
                 )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.grugPress)
         .disabled(!enabled)
         .accessibilityLabel(title)
     }

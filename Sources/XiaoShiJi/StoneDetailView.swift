@@ -4,6 +4,7 @@
 //  一块石头的详情：从石匣或历史时间线点进来都到这里。
 //  传入纯值路由 StoneDetailRoute（不持有活的 SwiftData @Model），
 //  因此取消收藏删除 StoneShelfItem 时绝不会触发 SwiftData 失效对象崩溃。
+//  全量路由至 GrugFont、9 套 SurfacePalette、长按语录交互与 GrugLottieView(.sparkle)。
 //
 
 import SwiftUI
@@ -41,8 +42,6 @@ struct StoneDetailView: View {
     @State private var isFavorite = false
     @State private var noteText = ""
     @State private var isEditingNote = false
-    @State private var savedHint: String?
-    @State private var hintTask: Task<Void, Never>?
     @FocusState private var noteFocused: Bool
 
     // 涂鸦
@@ -51,12 +50,31 @@ struct StoneDetailView: View {
     @State private var doodleRevision = 0
     @State private var showShareSheet = false
 
+    // 语音朗读 + 浮层轻提示 + 星芒动效
+    @State private var speaker = GrugQuoteSpeaker()
+    @State private var toastMessage: String?
+    @State private var toastIcon: GrugIconKind = .check
+    @State private var toastIsError = false
+    @State private var toastTask: Task<Void, Never>?
+
+    @State private var favoriteSparkleTrigger = 0
+    @State private var showFavoriteSparkle = false
+    @State private var favoriteSparkleTask: Task<Void, Never>?
+
+    @State private var doodleSparkleTrigger = 0
+    @State private var showDoodleSparkle = false
+    @State private var doodleSparkleTask: Task<Void, Never>?
+
     private var palette: SurfacePalette {
         SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
     }
     private var wisdom: Wisdom? { WisdomLibrary.wisdom(id: route.wisdomID) }
+    private var quoteText: String { wisdom?.text ?? Wisdom.placeholder.text }
     private var trimmedNote: String {
         noteText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var isSpeakingCurrentQuote: Bool {
+        speaker.isSpeaking && speaker.speakingText == quoteText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// 只有存在对应 dayNumber 或已落库的同 wisdomID 记录时才允许绑定落盘涂鸦，
@@ -71,12 +89,16 @@ struct StoneDetailView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     if let day = route.displayDate { dateLine(day) }
                     statement
+                    if isSpeakingCurrentQuote {
+                        speakingPill
+                    }
                     metaRow
                     doodleBlock
                     SketchUnderline(seed: 2.7)
@@ -86,10 +108,23 @@ struct StoneDetailView: View {
                 }
                 .padding(.horizontal, Metrics.pagePadding)
                 .padding(.top, 16)
-                .padding(.bottom, 48)
+                .padding(.bottom, 56)
             }
             .scrollDisabled(isDoodling)
             .scrollDismissesKeyboard(.interactively)
+
+            if let toastMessage {
+                GrugToastBanner(
+                    message: toastMessage,
+                    icon: toastIcon,
+                    palette: palette,
+                    isError: toastIsError
+                )
+                .padding(.horizontal, Metrics.pagePadding)
+                .padding(.bottom, 22)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .allowsHitTesting(false)
+            }
         }
         .navigationTitle("这一块石头")
         .navigationBarTitleDisplayMode(.inline)
@@ -97,14 +132,14 @@ struct StoneDetailView: View {
             if isEditingNote {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { commitNote() }
-                        .font(TypeStyle.label)
+                        .font(GrugFont.label)
                         .foregroundStyle(palette.seal)
                 }
             }
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("完成") { commitNote() }
-                    .font(TypeStyle.label)
+                    .font(GrugFont.label)
                     .foregroundStyle(palette.seal)
             }
         }
@@ -116,8 +151,13 @@ struct StoneDetailView: View {
             .environment(preferences)
         }
         .onDisappear {
-            hintTask?.cancel()
-            hintTask = nil
+            toastTask?.cancel()
+            toastTask = nil
+            favoriteSparkleTask?.cancel()
+            favoriteSparkleTask = nil
+            doodleSparkleTask?.cancel()
+            doodleSparkleTask = nil
+            speaker.stop()
             if isEditingNote {
                 commitNote(silently: true)
             }
@@ -129,20 +169,83 @@ struct StoneDetailView: View {
 
     private func dateLine(_ date: Date) -> some View {
         Text(DateLabels.dayWithWeekday(date))
-            .font(TypeStyle.footnote)
+            .grugText(.caption)
             .foregroundStyle(palette.soft)
             .monospacedDigit()
     }
 
     private var statement: some View {
-        let text = wisdom?.text ?? Wisdom.placeholder.text
+        let text = quoteText
         return Text(text)
-            .font(text.count <= 22 ? TypeStyle.statement : TypeStyle.statementCompact)
+            .grugStatement(for: text)
             .foregroundStyle(palette.ink)
-            .lineSpacing(8)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .contextMenu {
+                Button {
+                    copyQuote(text)
+                } label: {
+                    Label("抄下来", systemImage: "doc.on.doc")
+                }
+
+                Button {
+                    toggleSpeak(text)
+                } label: {
+                    Label(
+                        isSpeakingCurrentQuote ? "停下来" : "念给我听",
+                        systemImage: isSpeakingCurrentQuote ? "speaker.slash" : "speaker.wave.2"
+                    )
+                }
+
+                Button {
+                    toggleFavorite()
+                } label: {
+                    Label(
+                        isFavorite ? "移出石匣" : "收进石匣",
+                        systemImage: isFavorite ? "bookmark.slash" : "bookmark"
+                    )
+                }
+
+                Button {
+                    openShareSheet()
+                } label: {
+                    Label("做成分享卡片", systemImage: "square.and.arrow.up")
+                }
+            }
             .accessibilityAddTraits(.isHeader)
+            .accessibilityHint("长按语录可抄下来、念给你听、收藏或做成分享卡片")
+    }
+
+    private var speakingPill: some View {
+        Button {
+            speaker.stop()
+            showToast("先停下来了。", icon: .speaker)
+        } label: {
+            HStack(spacing: 6) {
+                GrugIcon(.speaker, size: 14)
+                    .foregroundStyle(palette.seal)
+                Text("正在轻声念给你听 · 点一下停下")
+                    .grugText(.label)
+                    .foregroundStyle(palette.ink)
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 38)
+            .background(
+                SketchCardBackground(
+                    fill: palette.card.opacity(0.84),
+                    border: palette.seal.opacity(0.55),
+                    lineWidth: 1.4,
+                    seed: 3.1
+                )
+                .padding(2)
+            )
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.grugPress)
+        .transition(.opacity)
+        .accessibilityLabel("停止朗读")
     }
 
     private var metaRow: some View {
@@ -158,41 +261,52 @@ struct StoneDetailView: View {
                 HStack(spacing: 5) {
                     GrugIcon(isFavorite ? .sealFilled : .seal, size: 15)
                     Text(isFavorite ? "已收进石匣" : "收进石匣")
-                        .font(TypeStyle.label)
+                        .grugText(.label)
                 }
                 .foregroundStyle(isFavorite ? palette.seal : palette.soft)
                 .padding(.horizontal, 8)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.grugPress)
+            .overlay {
+                if showFavoriteSparkle {
+                    GrugLottieView(
+                        .sparkle,
+                        loopMode: .playOnce,
+                        tintColor: palette.seal,
+                        playTrigger: favoriteSparkleTrigger
+                    )
+                    .frame(width: 72, height: 72)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
             .accessibilityLabel(isFavorite ? "已收进石匣，轻点取消" : "收进石匣")
         }
     }
 
     private var shareButton: some View {
         Button {
-            if isEditingNote { commitNote() }
-            isDoodling = false
-            showShareSheet = true
+            openShareSheet()
         } label: {
             HStack(spacing: 5) {
                 GrugIcon(.share, size: 15)
                 Text("分享")
-                    .font(TypeStyle.label)
+                    .grugText(.label)
             }
             .foregroundStyle(palette.seal)
             .padding(.horizontal, 8)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.grugPress)
         .accessibilityLabel("把这块石头做成分享卡片")
     }
 
     private var shareContent: ShareCardContent {
         ShareCardContent(
-            wisdomText: wisdom?.text ?? Wisdom.placeholder.text,
+            wisdomText: quoteText,
             themeTitle: wisdom?.theme.title ?? "",
             dateLine: DateLabels.fullDay(route.displayDate ?? Date()),
             noteText: trimmedNote,
@@ -204,50 +318,46 @@ struct StoneDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("我的随感")
-                    .font(TypeStyle.sectionTitle)
+                    .grugText(.sectionTitle)
                     .foregroundStyle(palette.ink)
                 Spacer()
                 if isEditingNote {
                     Button("完成") { commitNote() }
-                        .font(TypeStyle.label)
+                        .font(GrugFont.label)
                         .foregroundStyle(palette.seal)
                         .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                         .contentShape(Rectangle())
+                        .buttonStyle(.grugPress)
                 } else {
                     Button(trimmedNote.isEmpty ? "写一句" : "改一改") {
                         beginEditingNote()
                     }
-                    .font(TypeStyle.label)
+                    .font(GrugFont.label)
                     .foregroundStyle(palette.soft)
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
+                    .buttonStyle(.grugPress)
                 }
             }
 
             if isEditingNote {
                 TextField("想说什么，就写一句。", text: $noteText, axis: .vertical)
                     .lineLimit(2...8)
-                    .font(TypeStyle.body)
+                    .font(GrugFont.note)
                     .foregroundStyle(palette.ink)
                     .focused($noteFocused)
                     .padding(14)
             } else {
                 Button { beginEditingNote() } label: {
                     Text(trimmedNote.isEmpty ? "还没写，点这里记一句。" : trimmedNote)
-                        .font(TypeStyle.body)
+                        .grugText(.note)
                         .foregroundStyle(trimmedNote.isEmpty ? palette.soft : palette.ink)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .padding(14)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-            }
-
-            if let savedHint {
-                Text(savedHint)
-                    .font(TypeStyle.footnote)
-                    .foregroundStyle(palette.seal)
-                    .transition(.opacity)
+                .buttonStyle(.grugPress)
             }
         }
         .padding(18)
@@ -270,11 +380,11 @@ struct StoneDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Text("涂鸦")
-                    .font(TypeStyle.sectionTitle)
+                    .grugText(.sectionTitle)
                     .foregroundStyle(palette.ink)
                 if hasDoodle {
                     Text("已涂鸦")
-                        .font(TypeStyle.label)
+                        .grugText(.label)
                         .foregroundStyle(palette.seal)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
@@ -287,23 +397,27 @@ struct StoneDetailView: View {
                 if canEditDoodle {
                     Button {
                         if isEditingNote { commitNote() }
-                        if reduceMotion {
-                            isDoodling.toggle()
+                        if isDoodling {
+                            finishDoodling()
                         } else {
-                            withAnimation(.easeInOut(duration: 0.18)) { isDoodling.toggle() }
+                            if reduceMotion {
+                                isDoodling = true
+                            } else {
+                                withAnimation(.easeInOut(duration: 0.18)) { isDoodling = true }
+                            }
                         }
                     } label: {
                         HStack(spacing: 5) {
-                            GrugIcon(isDoodling ? .chevronUp : .pen, size: 15)
-                            Text(isDoodling ? "收起画布" : (hasDoodle ? "继续涂鸦" : "补一笔"))
-                                .font(TypeStyle.label)
+                            GrugIcon(isDoodling ? .check : .pen, size: 15)
+                            Text(isDoodling ? "画好了" : (hasDoodle ? "继续涂鸦" : "补一笔"))
+                                .grugText(.label)
                         }
                         .foregroundStyle(isDoodling ? palette.seal : palette.soft)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isDoodling ? "收起涂鸦画布" : "打开涂鸦画布")
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel(isDoodling ? "画好了，收起涂鸦画布" : "打开涂鸦画布")
                 }
             }
 
@@ -325,12 +439,7 @@ struct StoneDetailView: View {
                         }
                     },
                     onCollapse: {
-                        if reduceMotion {
-                            isDoodling = false
-                        } else {
-                            withAnimation(.easeInOut(duration: 0.18)) { isDoodling = false }
-                        }
-                        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
+                        finishDoodling()
                     }
                 )
             } else if hasDoodle {
@@ -352,7 +461,7 @@ struct StoneDetailView: View {
                     .accessibilityLabel("这块石头上的涂鸦")
             } else {
                 Text(canEditDoodle ? "这块石头上还没有笔迹。" : "这条是从「再翻一句」收进来的，等它轮到某一天时就能在当天画上笔迹。")
-                    .font(TypeStyle.footnote)
+                    .grugText(.caption)
                     .foregroundStyle(palette.soft)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
@@ -365,6 +474,19 @@ struct StoneDetailView: View {
                         )
                         .padding(3)
                     )
+            }
+        }
+        .overlay(alignment: .center) {
+            if showDoodleSparkle {
+                GrugLottieView(
+                    .sparkle,
+                    loopMode: .playOnce,
+                    tintColor: palette.seal,
+                    playTrigger: doodleSparkleTrigger
+                )
+                .frame(width: 108, height: 108)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
         }
     }
@@ -421,6 +543,47 @@ struct StoneDetailView: View {
         doodleRevision += 1
     }
 
+    private func openShareSheet() {
+        if isEditingNote { commitNote() }
+        isDoodling = false
+        showShareSheet = true
+    }
+
+    private func copyQuote(_ text: String) {
+        UIPasteboard.general.string = text
+        if preferences.hapticsEnabled {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+        showToast("已经抄下来了。", icon: .copy)
+    }
+
+    private func toggleSpeak(_ text: String) {
+        let wasSpeakingThis = isSpeakingCurrentQuote
+        speaker.toggle(text)
+        if preferences.hapticsEnabled {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+        if wasSpeakingThis {
+            showToast("先停下来了。", icon: .speaker)
+        }
+    }
+
+    private func finishDoodling() {
+        if reduceMotion {
+            isDoodling = false
+        } else {
+            withAnimation(.easeInOut(duration: 0.18)) { isDoodling = false }
+        }
+        NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
+        if hasDoodle {
+            triggerDoodleSparkle()
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            }
+            showToast("这一笔留在这块石头上了。", icon: .sparkle)
+        }
+    }
+
     private func beginEditingNote() {
         isDoodling = false
         if reduceMotion {
@@ -436,7 +599,7 @@ struct StoneDetailView: View {
         if isFavorite {
             repo.removeFromShelf(wisdomID: route.wisdomID)
             isFavorite = false
-            flash("已从石匣移出")
+            showToast("已从石匣移出。", icon: .seal)
         } else {
             repo.addToShelf(
                 wisdomID: route.wisdomID,
@@ -444,7 +607,8 @@ struct StoneDetailView: View {
                 savedOnDay: route.displayDate ?? targetRecord?.day
             )
             isFavorite = true
-            flash("已收进石匣")
+            triggerFavoriteSparkle()
+            showToast("已收进石匣。", icon: .sealFilled)
         }
         NotificationCenter.default.post(name: .shelfNeedsReload, object: nil)
         if preferences.hapticsEnabled {
@@ -474,25 +638,51 @@ struct StoneDetailView: View {
         }
         noteFocused = false
         if !silently {
-            flash("随感存下了")
+            showToast("随感存下了。", icon: .check)
         }
     }
 
-    private func flash(_ text: String) {
-        hintTask?.cancel()
-        if reduceMotion {
-            savedHint = text
-        } else {
-            withAnimation(.easeInOut(duration: 0.15)) { savedHint = text }
+    private func triggerFavoriteSparkle() {
+        favoriteSparkleTask?.cancel()
+        favoriteSparkleTrigger += 1
+        showFavoriteSparkle = true
+        let currentTrigger = favoriteSparkleTrigger
+        favoriteSparkleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(950))
+            guard !Task.isCancelled, favoriteSparkleTrigger == currentTrigger else { return }
+            showFavoriteSparkle = false
         }
-        hintTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.6))
+    }
+
+    private func triggerDoodleSparkle() {
+        doodleSparkleTask?.cancel()
+        doodleSparkleTrigger += 1
+        showDoodleSparkle = true
+        let currentTrigger = doodleSparkleTrigger
+        doodleSparkleTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(950))
+            guard !Task.isCancelled, doodleSparkleTrigger == currentTrigger else { return }
+            showDoodleSparkle = false
+        }
+    }
+
+    private func showToast(_ text: String, icon: GrugIconKind = .check, isError: Bool = false) {
+        toastTask?.cancel()
+        toastIcon = icon
+        toastIsError = isError
+        if reduceMotion {
+            toastMessage = text
+        } else {
+            withAnimation(.easeInOut(duration: 0.18)) { toastMessage = text }
+        }
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2.0))
             guard !Task.isCancelled else { return }
             if reduceMotion {
-                if savedHint == text { savedHint = nil }
+                if toastMessage == text { toastMessage = nil }
             } else {
                 withAnimation(.easeOut(duration: 0.2)) {
-                    if savedHint == text { savedHint = nil }
+                    if toastMessage == text { toastMessage = nil }
                 }
             }
         }

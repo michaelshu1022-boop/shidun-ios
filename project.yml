@@ -8,7 +8,7 @@
 #   Sources/Shared           主 App 与小组件按需共用的基础层（语录库、每日映射、偏好、主题等）
 #   Sources/XiaoShiJi        主 App 独有（入口、界面、吉祥物）
 #   Sources/XiaoShiJiWidget  桌面小组件独有
-#   Resources                两个 Target 共用（plist、entitlements、隐私清单、语言包）
+#   Resources                两个 Target 按需共用（plist、entitlements、手写字体、Lottie 动效、隐私清单、语言包）
 #
 # 注意：com.example 是占位符 bundle id，上架前换成你自己的 Team 前缀，
 # 并确认 App Group 在开发者账号里已开通。
@@ -54,6 +54,20 @@ targets:
         buildPhase: resources
       - path: Resources/zh-Hans.lproj
         buildPhase: resources
+      - path: Resources/Fonts/Yozai-Medium-SC.ttf
+        buildPhase: resources
+      - path: Resources/Fonts/LICENSE-OFL.txt
+        buildPhase: resources
+      - path: Resources/Lottie/grug_buddy_idle.json
+        buildPhase: resources
+      - path: Resources/Lottie/grug_draw_hint.json
+        buildPhase: resources
+      - path: Resources/Lottie/grug_loading.json
+        buildPhase: resources
+      - path: Resources/Lottie/grug_sparkle.json
+        buildPhase: resources
+      - path: Resources/Lottie/grug_sunrise.json
+        buildPhase: resources
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources
     settings:
@@ -89,6 +103,10 @@ targets:
       - path: Resources/WidgetAssets.xcassets
         buildPhase: resources
       - path: Resources/zh-Hans.lproj
+        buildPhase: resources
+      - path: Resources/Fonts/Yozai-Medium-SC.ttf
+        buildPhase: resources
+      - path: Resources/Fonts/LICENSE-OFL.txt
         buildPhase: resources
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources

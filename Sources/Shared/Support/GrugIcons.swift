@@ -33,6 +33,12 @@ public enum GrugIconKind: String, CaseIterable, Sendable {
     case close
     case check
     case chevronUp
+    case copy
+    case speaker
+    case wifi
+    case bolt
+    case sparkle
+    case battery
 }
 
 public struct GrugIcon: View {
@@ -66,7 +72,7 @@ public struct GrugIcon: View {
     }
 }
 
-private struct GrugIconFillShape: Shape {
+private struct GrugIconFillShape: Shape, Sendable {
     let kind: GrugIconKind
 
     func path(in rect: CGRect) -> Path {
@@ -117,7 +123,7 @@ private struct GrugIconFillShape: Shape {
     }
 }
 
-private struct GrugIconShape: Shape {
+private struct GrugIconShape: Shape, Sendable {
     let kind: GrugIconKind
 
     func path(in rect: CGRect) -> Path {
@@ -416,6 +422,76 @@ private struct GrugIconShape: Shape {
             p.move(to: CGPoint(x: w * 0.22, y: h * 0.64))
             p.addLine(to: CGPoint(x: w * 0.50, y: h * 0.36))
             p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.64))
+
+        case .copy:
+            // 手绘两张叠放小纸片（抄下来）
+            p.move(to: CGPoint(x: w * 0.34, y: h * 0.30))
+            p.addLine(to: CGPoint(x: w * 0.80, y: h * 0.29))
+            p.addLine(to: CGPoint(x: w * 0.79, y: h * 0.84))
+            p.addLine(to: CGPoint(x: w * 0.35, y: h * 0.83))
+            p.addLine(to: CGPoint(x: w * 0.34, y: h * 0.30))
+            p.move(to: CGPoint(x: w * 0.64, y: h * 0.29))
+            p.addLine(to: CGPoint(x: w * 0.63, y: h * 0.17))
+            p.addLine(to: CGPoint(x: w * 0.20, y: h * 0.18))
+            p.addLine(to: CGPoint(x: w * 0.21, y: h * 0.70))
+            p.addLine(to: CGPoint(x: w * 0.34, y: h * 0.70))
+
+        case .speaker:
+            // 手绘小喇叭 + 两道声波弧线（念给我听）
+            p.move(to: CGPoint(x: w * 0.15, y: h * 0.42))
+            p.addLine(to: CGPoint(x: w * 0.32, y: h * 0.41))
+            p.addLine(to: CGPoint(x: w * 0.54, y: h * 0.22))
+            p.addLine(to: CGPoint(x: w * 0.55, y: h * 0.78))
+            p.addLine(to: CGPoint(x: w * 0.32, y: h * 0.59))
+            p.addLine(to: CGPoint(x: w * 0.16, y: h * 0.58))
+            p.addLine(to: CGPoint(x: w * 0.15, y: h * 0.42))
+            p.move(to: CGPoint(x: w * 0.67, y: h * 0.37))
+            p.addQuadCurve(to: CGPoint(x: w * 0.67, y: h * 0.63), control: CGPoint(x: w * 0.76, y: h * 0.50))
+            p.move(to: CGPoint(x: w * 0.78, y: h * 0.27))
+            p.addQuadCurve(to: CGPoint(x: w * 0.78, y: h * 0.73), control: CGPoint(x: w * 0.91, y: h * 0.50))
+
+        case .wifi:
+            // 手绘三道由下至上递增的信号弧线 + 底点
+            p.move(to: CGPoint(x: w * 0.14, y: h * 0.38))
+            p.addQuadCurve(to: CGPoint(x: w * 0.86, y: h * 0.38), control: CGPoint(x: w * 0.50, y: h * 0.15))
+            p.move(to: CGPoint(x: w * 0.26, y: h * 0.54))
+            p.addQuadCurve(to: CGPoint(x: w * 0.74, y: h * 0.54), control: CGPoint(x: w * 0.50, y: h * 0.38))
+            p.move(to: CGPoint(x: w * 0.38, y: h * 0.68))
+            p.addQuadCurve(to: CGPoint(x: w * 0.62, y: h * 0.68), control: CGPoint(x: w * 0.50, y: h * 0.58))
+            p.addEllipse(in: CGRect(x: w * 0.46, y: h * 0.76, width: w * 0.08, height: h * 0.08))
+
+        case .bolt:
+            // 手绘充电小闪电
+            p.move(to: CGPoint(x: w * 0.58, y: h * 0.12))
+            p.addLine(to: CGPoint(x: w * 0.28, y: h * 0.53))
+            p.addLine(to: CGPoint(x: w * 0.52, y: h * 0.52))
+            p.addLine(to: CGPoint(x: w * 0.42, y: h * 0.88))
+            p.addLine(to: CGPoint(x: w * 0.74, y: h * 0.45))
+            p.addLine(to: CGPoint(x: w * 0.50, y: h * 0.46))
+            p.addLine(to: CGPoint(x: w * 0.58, y: h * 0.12))
+
+        case .sparkle:
+            // 手绘四角星芒 + 两颗小碎星点
+            p.move(to: CGPoint(x: w * 0.48, y: h * 0.14))
+            p.addQuadCurve(to: CGPoint(x: w * 0.82, y: h * 0.50), control: CGPoint(x: w * 0.52, y: h * 0.46))
+            p.addQuadCurve(to: CGPoint(x: w * 0.48, y: h * 0.86), control: CGPoint(x: w * 0.52, y: h * 0.54))
+            p.addQuadCurve(to: CGPoint(x: w * 0.14, y: h * 0.50), control: CGPoint(x: w * 0.44, y: h * 0.54))
+            p.addQuadCurve(to: CGPoint(x: w * 0.48, y: h * 0.14), control: CGPoint(x: w * 0.44, y: h * 0.46))
+            p.move(to: CGPoint(x: w * 0.78, y: h * 0.18))
+            p.addLine(to: CGPoint(x: w * 0.84, y: h * 0.24))
+            p.move(to: CGPoint(x: w * 0.84, y: h * 0.18))
+            p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.24))
+            p.addEllipse(in: CGRect(x: w * 0.18, y: h * 0.76, width: w * 0.07, height: h * 0.07))
+
+        case .battery:
+            // 手绘微歪电池外框 + 电池头
+            p.move(to: CGPoint(x: w * 0.12, y: h * 0.30))
+            p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.29))
+            p.addLine(to: CGPoint(x: w * 0.79, y: h * 0.71))
+            p.addLine(to: CGPoint(x: w * 0.13, y: h * 0.70))
+            p.addLine(to: CGPoint(x: w * 0.12, y: h * 0.30))
+            p.move(to: CGPoint(x: w * 0.86, y: h * 0.41))
+            p.addLine(to: CGPoint(x: w * 0.87, y: h * 0.59))
         }
 
         return p

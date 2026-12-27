@@ -2,7 +2,8 @@
 //  ShareCardSheet.swift
 //
 //  「分享卡片」弹窗——把当前的语录印成一张竖版小卡片，
-//  选一套纸、决定要不要带上涂鸦和随感，然后分享出去或存进相册。
+//  选一套纸（全部 10 套 ShareCardTheme 含晨黄/暖陶）、决定要不要带上涂鸦和随感，
+//  用全手绘 GrugToggle、GrugLottieView(.loading)、GrugToastBanner 与 GrugFont 分享或存进相册。
 //
 
 import SwiftUI
@@ -61,6 +62,7 @@ struct ShareCardSheet: View {
     let onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(PreferencesStore.self) private var preferences
 
     @State private var theme: ShareCardTheme = .cream
@@ -85,7 +87,7 @@ struct ShareCardSheet: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
 
             ScrollView {
@@ -95,13 +97,25 @@ struct ShareCardSheet: View {
                     themeRow
                     toggles
                     actionRow
-                    if let hint { hintLine(hint, isError: hintIsError) }
                 }
                 .padding(.horizontal, Metrics.pagePadding)
                 .padding(.top, 18)
-                .padding(.bottom, 40)
+                .padding(.bottom, 56)
             }
             .scrollDismissesKeyboard(.interactively)
+
+            if let hint {
+                GrugToastBanner(
+                    message: hint,
+                    icon: hintIsError ? .close : .check,
+                    palette: palette,
+                    isError: hintIsError
+                )
+                .padding(.horizontal, Metrics.pagePadding)
+                .padding(.bottom, 22)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .allowsHitTesting(false)
+            }
         }
         .onAppear {
             if !didInitTheme {
@@ -125,10 +139,10 @@ struct ShareCardSheet: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("把这句带走")
-                    .font(TypeStyle.title)
+                    .grugText(.title)
                     .foregroundStyle(palette.ink)
                 Text("印成一张小卡片，发给朋友或存进相册。")
-                    .font(TypeStyle.footnote)
+                    .grugText(.caption)
                     .foregroundStyle(palette.soft)
             }
             Spacer()
@@ -140,7 +154,7 @@ struct ShareCardSheet: View {
                     .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.grugPress)
             .accessibilityLabel("收起分享卡片")
         }
     }
@@ -175,21 +189,42 @@ struct ShareCardSheet: View {
         )
     }
 
-    // MARK: 纸张主题
+    // MARK: 纸张主题（全部 10 套，含晨黄与暖陶）
 
     private var themeRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("选一套纸")
-                .font(TypeStyle.sectionTitle)
-                .foregroundStyle(palette.ink)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(ShareCardTheme.allCases) { item in
-                        themeChip(item)
+            HStack(alignment: .firstTextBaseline) {
+                Text("选一套纸")
+                    .grugText(.sectionTitle)
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                Text("\(ShareCardTheme.allCases.count) 套 · \(theme.title)")
+                    .grugText(.micro)
+                    .foregroundStyle(palette.soft)
+            }
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(ShareCardTheme.allCases) { item in
+                            themeChip(item)
+                                .id(item.id)
+                        }
+                    }
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 4)
+                }
+                .onAppear {
+                    proxy.scrollTo(theme.id, anchor: .center)
+                }
+                .onChange(of: theme) { _, newTheme in
+                    if reduceMotion {
+                        proxy.scrollTo(newTheme.id, anchor: .center)
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            proxy.scrollTo(newTheme.id, anchor: .center)
+                        }
                     }
                 }
-                .padding(.horizontal, 2)
-                .padding(.vertical, 4)
             }
         }
     }
@@ -198,6 +233,9 @@ struct ShareCardSheet: View {
         let selected = theme == item
         return Button {
             theme = item
+            if preferences.hapticsEnabled {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
         } label: {
             VStack(spacing: 7) {
                 ZStack {
@@ -213,7 +251,7 @@ struct ShareCardSheet: View {
                         .stroke(item.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
                 )
                 Text(item.title)
-                    .font(TypeStyle.label)
+                    .grugText(.label)
                     .foregroundStyle(selected ? palette.ink : palette.soft)
             }
             .padding(.horizontal, 9)
@@ -221,20 +259,20 @@ struct ShareCardSheet: View {
             .background(
                 SketchCardBackground(
                     fill: selected ? palette.seal.opacity(0.12) : palette.card,
-                    border: selected ? palette.seal.opacity(0.60) : palette.ink.opacity(0.20),
-                    lineWidth: selected ? 1.7 : 1.3,
+                    border: selected ? palette.seal.opacity(0.65) : palette.ink.opacity(0.20),
+                    lineWidth: selected ? 1.8 : 1.3,
                     seed: 4.7
                 )
                 .padding(3)
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.grugPress)
         .accessibilityLabel("\(item.title)，\(item.moodLine)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    // MARK: 是否附带涂鸦 / 随感
+    // MARK: 是否附带涂鸦 / 随感（全手绘 GrugToggle）
 
     private var toggles: some View {
         VStack(spacing: 10) {
@@ -269,19 +307,21 @@ struct ShareCardSheet: View {
                 HStack(spacing: 6) {
                     GrugIcon(icon, size: 15)
                     Text(title)
-                        .font(TypeStyle.body.weight(.medium))
+                        .grugText(.body)
                 }
                 .foregroundStyle(enabled ? palette.ink : palette.soft.opacity(0.7))
                 Text(detail)
-                    .font(TypeStyle.footnote)
+                    .grugText(.caption)
                     .foregroundStyle(palette.soft)
             }
             Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .disabled(!enabled)
-                .tint(palette.seal)
-                .accessibilityLabel(title)
+            GrugToggle(
+                isOn: isOn,
+                palette: palette,
+                hapticsEnabled: preferences.hapticsEnabled,
+                accessibilityLabel: title
+            )
+            .disabled(!enabled)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -308,7 +348,7 @@ struct ShareCardSheet: View {
                     HStack(spacing: 8) {
                         GrugIcon(.share, size: 16)
                         Text("分享出去")
-                            .font(TypeStyle.label.weight(.semibold))
+                            .grugText(.body)
                     }
                     .foregroundStyle(palette.background)
                     .frame(maxWidth: .infinity, minHeight: 52)
@@ -321,8 +361,9 @@ struct ShareCardSheet: View {
                         )
                         .padding(4)
                     )
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.grugPress)
                 .accessibilityLabel("分享这张卡片")
             }
 
@@ -331,13 +372,17 @@ struct ShareCardSheet: View {
             } label: {
                 HStack(spacing: 8) {
                     if isSaving {
-                        ProgressView()
-                            .tint(palette.seal)
+                        GrugLottieView(
+                            .loading,
+                            loopMode: .loop,
+                            tintColor: palette.ink
+                        )
+                        .frame(width: 22, height: 22)
                     } else {
                         GrugIcon(.check, size: 15)
                     }
                     Text(isSaving ? "正在存…" : "存到相册")
-                        .font(TypeStyle.label.weight(.semibold))
+                        .grugText(.body)
                 }
                 .foregroundStyle(palette.seal)
                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -350,35 +395,12 @@ struct ShareCardSheet: View {
                     )
                     .padding(4)
                 )
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.grugPress)
             .disabled(isSaving || rendered == nil)
             .accessibilityLabel("把卡片存进相册")
         }
-    }
-
-    private func hintLine(_ text: String, isError: Bool) -> some View {
-        HStack(spacing: 8) {
-            GrugIcon(isError ? .close : .check, size: 14)
-                .foregroundStyle(isError ? palette.seal : palette.ink.opacity(0.7))
-            Text(text)
-                .font(TypeStyle.footnote)
-                .foregroundStyle(palette.ink)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            SketchCardBackground(
-                fill: palette.card,
-                border: palette.ink.opacity(0.18),
-                lineWidth: 1.4,
-                seed: 9.6
-            )
-            .padding(3)
-        )
-        .transition(.opacity)
-        .accessibilityLabel(text)
     }
 
     // MARK: 动作
@@ -411,12 +433,22 @@ struct ShareCardSheet: View {
 
     private func showHint(_ text: String, isError: Bool) {
         hintTask?.cancel()
-        hint = text
         hintIsError = isError
+        if reduceMotion {
+            hint = text
+        } else {
+            withAnimation(.easeInOut(duration: 0.18)) { hint = text }
+        }
         hintTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
-            hint = nil
+            if reduceMotion {
+                if hint == text { hint = nil }
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if hint == text { hint = nil }
+                }
+            }
         }
     }
 }

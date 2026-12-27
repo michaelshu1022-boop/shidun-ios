@@ -2,11 +2,14 @@
 //  ShelfScreen.swift
 //
 //  「石匣」——你捡过的石头都在这儿。
-//  完整适配 7 套 Grug 一纸一墨纸面配色与全手绘图标，保留高效缓存搜索与虚拟化时间线。
+//  全量路由至 GrugFont 手绘字体、9 套 Grug 一纸一墨纸面配色、GrugIcon + GrugPressStyle，
+//  空态接入 GrugLottieView(.buddyIdle)，底部内置极简手绘「小石偏好」小节
+//  （手绘状态栏开关、9 套纸面色点快切、重温开屏涂鸦），保留高效缓存搜索与虚拟化时间线。
 //
 
 import SwiftUI
 import SwiftData
+import UIKit
 
 enum ShelfSegment: String, CaseIterable, Identifiable {
     case favorites
@@ -56,10 +59,11 @@ struct ShelfScreen: View {
                     searchField
                     themeFilterRow
                     content
+                    preferencesSection
                 }
                 .padding(.horizontal, Metrics.pagePadding)
                 .padding(.top, 20)
-                .padding(.bottom, 32)
+                .padding(.bottom, 36)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -74,11 +78,16 @@ struct ShelfScreen: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("石匣")
-                .font(TypeStyle.title)
+                .grugText(.title)
                 .foregroundStyle(palette.ink)
             Text("捡回来的石头，都在这里。")
-                .font(TypeStyle.footnote)
+                .grugText(.caption)
                 .foregroundStyle(palette.soft)
+            SketchUnderline(seed: 1.4)
+                .stroke(palette.ink.opacity(0.22), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .frame(width: 96, height: 5)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -95,9 +104,10 @@ struct ShelfScreen: View {
                     } else {
                         withAnimation(.easeInOut(duration: 0.15)) { segment = item }
                     }
+                    triggerLightHaptic()
                 } label: {
                     Text(item.title)
-                        .font(TypeStyle.label)
+                        .grugText(.label)
                         .foregroundStyle(selected ? palette.background : palette.soft)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 40)
@@ -110,14 +120,15 @@ struct ShelfScreen: View {
                             )
                             .padding(3)
                         )
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.grugPress)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
             Spacer()
             Text(countLabel)
-                .font(TypeStyle.footnote)
+                .grugText(.caption)
                 .foregroundStyle(palette.soft)
                 .monospacedDigit()
         }
@@ -138,7 +149,7 @@ struct ShelfScreen: View {
                 .foregroundStyle(palette.soft)
                 .accessibilityHidden(true)
             TextField("搜一句、搜分类、搜你那天的随感", text: $query)
-                .font(TypeStyle.body)
+                .font(GrugFont.body)
                 .foregroundStyle(palette.ink)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
@@ -148,15 +159,15 @@ struct ShelfScreen: View {
                 } label: {
                     GrugIcon(.close, size: 14)
                         .foregroundStyle(palette.soft)
-                        .frame(minWidth: 40, minHeight: 40)
+                        .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.grugPress)
                 .accessibilityLabel("清空搜索")
             }
         }
         .padding(.leading, 14)
-        .padding(.trailing, query.isEmpty ? 14 : 6)
+        .padding(.trailing, query.isEmpty ? 14 : 4)
         .frame(minHeight: 46)
         .background(
             SketchCardBackground(
@@ -188,9 +199,12 @@ struct ShelfScreen: View {
     }
 
     private func themeChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            action()
+            triggerLightHaptic()
+        } label: {
             Text(title)
-                .font(TypeStyle.label)
+                .grugText(.label)
                 .foregroundStyle(selected ? palette.seal : palette.soft)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 38)
@@ -203,9 +217,10 @@ struct ShelfScreen: View {
                     )
                     .padding(3)
                 )
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.grugPress)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -242,7 +257,7 @@ struct ShelfScreen: View {
                     ) {
                         favoriteRow(entry)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.grugPress)
                 }
             }
         }
@@ -251,14 +266,14 @@ struct ShelfScreen: View {
     private func favoriteRow(_ entry: ShelfEntry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(entry.text)
-                .font(TypeStyle.body)
+                .grugText(.body)
                 .foregroundStyle(palette.ink)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
 
             if !entry.caption.isEmpty {
                 Text(entry.caption)
-                    .font(TypeStyle.footnote)
+                    .grugText(.note)
                     .foregroundStyle(palette.soft)
                     .lineLimit(2)
             }
@@ -266,7 +281,7 @@ struct ShelfScreen: View {
             HStack(spacing: 8) {
                 if let theme = entry.theme {
                     Text(theme.title)
-                        .font(TypeStyle.label)
+                        .grugText(.label)
                         .foregroundStyle(palette.soft)
                 }
                 if entry.hasDoodle {
@@ -276,7 +291,7 @@ struct ShelfScreen: View {
                 }
                 Spacer()
                 Text("收于 \(DateLabels.day(entry.savedAt))")
-                    .font(TypeStyle.label)
+                    .grugText(.label)
                     .foregroundStyle(palette.soft)
                     .monospacedDigit()
             }
@@ -317,11 +332,11 @@ struct ShelfScreen: View {
                             ) {
                                 historyRow(entry)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.grugPress)
                         }
                     } header: {
                         Text(group.title)
-                            .font(TypeStyle.label)
+                            .grugText(.label)
                             .foregroundStyle(palette.soft)
                             .padding(.top, 8)
                     }
@@ -347,7 +362,7 @@ struct ShelfScreen: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text(DateLabels.day(entry.day))
-                        .font(TypeStyle.label)
+                        .grugText(.label)
                         .foregroundStyle(palette.soft)
                         .monospacedDigit()
                     if entry.hasDoodle {
@@ -363,19 +378,19 @@ struct ShelfScreen: View {
                     Spacer()
                     if let last = entry.lastSeenAt {
                         Text(DateLabels.time(last))
-                            .font(TypeStyle.label)
+                            .grugText(.label)
                             .foregroundStyle(palette.soft)
                             .monospacedDigit()
                     }
                 }
                 Text(entry.text)
-                    .font(TypeStyle.body)
+                    .grugText(.body)
                     .foregroundStyle(palette.ink)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 if !entry.note.isEmpty {
                     Text(entry.note)
-                        .font(TypeStyle.footnote)
+                        .grugText(.note)
                         .foregroundStyle(palette.soft)
                         .lineLimit(2)
                 }
@@ -395,28 +410,28 @@ struct ShelfScreen: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    // MARK: - 空状态
+    // MARK: - 空状态（GrugLottieView 待机阿砾）
 
     private func emptyState(title: String, detail: String) -> some View {
-        VStack(spacing: 14) {
-            Aliyi(
-                size: 96,
-                mood: .sleepy,
-                lineColor: palette.ink,
-                bodyColor: palette.ink.opacity(palette.isDark ? 0.14 : 0.08),
-                animated: false
+        VStack(spacing: 12) {
+            GrugLottieView(
+                .buddyIdle,
+                loopMode: .loop,
+                tintColor: palette.ink
             )
+            .frame(width: 112, height: 112)
+
             Text(title)
-                .font(TypeStyle.sectionTitle)
+                .grugText(.sectionTitle)
                 .foregroundStyle(palette.ink)
             Text(detail)
-                .font(TypeStyle.footnote)
+                .grugText(.caption)
                 .foregroundStyle(palette.soft)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
+                .frame(maxWidth: 264)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 30)
+        .padding(.vertical, 28)
         .padding(.horizontal, 18)
         .background(
             SketchCardBackground(
@@ -427,8 +442,235 @@ struct ShelfScreen: View {
             )
             .padding(4)
         )
-        .padding(.top, 24)
-        .padding(.bottom, 12)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: - 极简手绘「小石偏好」
+
+    private var handDrawnStatusBarBinding: Binding<Bool> {
+        Binding(
+            get: { preferences.usesHandDrawnStatusBar },
+            set: { preferences.usesHandDrawnStatusBar = $0 }
+        )
+    }
+
+    private var preferencesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SketchUnderline(seed: 6.2)
+                .stroke(palette.ink.opacity(0.18), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                .frame(height: 6)
+                .padding(.top, 10)
+                .accessibilityHidden(true)
+
+            HStack(spacing: 7) {
+                GrugIcon(.palette, size: 16)
+                    .foregroundStyle(palette.ink)
+                    .accessibilityHidden(true)
+                Text("小石偏好")
+                    .grugText(.sectionTitle)
+                    .foregroundStyle(palette.ink)
+                Spacer()
+                Text(preferences.surface.title)
+                    .grugText(.micro)
+                    .foregroundStyle(palette.soft)
+            }
+
+            VStack(alignment: .leading, spacing: 16) {
+                // 1. 手绘状态栏开关
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            GrugIcon(.battery, size: 15)
+                                .foregroundStyle(palette.ink)
+                                .accessibilityHidden(true)
+                            Text("手绘状态栏")
+                                .grugText(.body)
+                                .foregroundStyle(palette.ink)
+                        }
+                        Text("用手写时钟与电量替代系统状态栏")
+                            .grugText(.caption)
+                            .foregroundStyle(palette.soft)
+                    }
+                    Spacer(minLength: 8)
+                    GrugToggle(
+                        isOn: handDrawnStatusBarBinding,
+                        palette: palette,
+                        hapticsEnabled: preferences.hapticsEnabled,
+                        accessibilityLabel: "手绘状态栏"
+                    )
+                }
+
+                // 手绘细分隔线
+                SketchUnderline(seed: 3.3)
+                    .stroke(palette.ink.opacity(0.16), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                    .frame(height: 5)
+                    .accessibilityHidden(true)
+
+                // 2. 9 套纸面色点快切
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 6) {
+                        SketchLine(seed: 1.8)
+                            .stroke(palette.seal.opacity(0.75), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                            .frame(width: 4, height: 14)
+                            .accessibilityHidden(true)
+                        Text("纸面配色")
+                            .grugText(.body)
+                            .foregroundStyle(palette.ink)
+                        Spacer()
+                        Text(preferences.surface.subtitle)
+                            .grugText(.micro)
+                            .foregroundStyle(palette.soft)
+                            .lineLimit(1)
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(PaperSurface.allCases) { item in
+                                surfaceSwatchButton(item)
+                            }
+                        }
+                        .padding(.horizontal, 2)
+                        .padding(.vertical, 2)
+                    }
+                }
+
+                // 手绘细分隔线
+                SketchUnderline(seed: 7.7)
+                    .stroke(palette.ink.opacity(0.16), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                    .frame(height: 5)
+                    .accessibilityHidden(true)
+
+                // 3. 重温开屏涂鸦
+                Button {
+                    replayWelcome()
+                } label: {
+                    HStack(spacing: 9) {
+                        GrugIcon(.sunrise, size: 17)
+                            .foregroundStyle(palette.seal)
+                            .accessibilityHidden(true)
+                        Text("重温开屏涂鸦")
+                            .grugText(.label)
+                            .foregroundStyle(palette.ink)
+                        Spacer()
+                        Text("再去画两笔")
+                            .grugText(.micro)
+                            .foregroundStyle(palette.soft)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 46)
+                    .background(
+                        SketchFrame(wobble: 1.8, seed: 5.1)
+                            .fill(palette.background.opacity(0.55))
+                    )
+                    .overlay(
+                        SketchFrame(wobble: 1.8, seed: 5.1)
+                            .stroke(
+                                palette.ink.opacity(0.30),
+                                style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                            )
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.grugPress)
+                .accessibilityLabel("重温开屏涂鸦")
+                .accessibilityHint("重新打开可随手涂鸦的日出欢迎页")
+            }
+            .padding(16)
+            .background(
+                SketchFrame(wobble: 2.0, seed: 4.6)
+                    .fill(palette.card.opacity(0.72))
+            )
+            .overlay(
+                SketchFrame(wobble: 2.0, seed: 4.6)
+                    .stroke(
+                        palette.ink.opacity(0.24),
+                        style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
+                    )
+            )
+        }
+    }
+
+    private func surfaceSwatchButton(_ item: PaperSurface) -> some View {
+        let selected = preferences.surface == item
+        return Button {
+            if reduceMotion {
+                preferences.surface = item
+            } else {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    preferences.surface = item
+                }
+            }
+            triggerLightHaptic()
+        } label: {
+            VStack(spacing: 5) {
+                ZStack {
+                    if item == .system {
+                        HStack(spacing: 0) {
+                            Palette.paper
+                            Palette.cave
+                        }
+                        .frame(width: 28, height: 28)
+                        .clipShape(Circle())
+                    } else {
+                        Circle()
+                            .fill(item.swatchPaperColor)
+                            .frame(width: 28, height: 28)
+                            .overlay {
+                                SketchUnderline(seed: 1.6)
+                                    .stroke(
+                                        item.swatchInkColor,
+                                        style: StrokeStyle(lineWidth: 2.2, lineCap: .round)
+                                    )
+                                    .frame(width: 12, height: 4)
+                            }
+                    }
+
+                    Circle()
+                        .strokeBorder(
+                            palette.ink.opacity(selected ? 0.55 : 0.25),
+                            lineWidth: selected ? 1.4 : 1.0
+                        )
+                        .frame(width: 28, height: 28)
+
+                    if selected {
+                        SketchFrame(wobble: 1.3, seed: 2.9)
+                            .stroke(
+                                palette.seal,
+                                style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
+                            )
+                            .frame(width: 36, height: 36)
+                    }
+                }
+                .frame(width: 40, height: 40)
+
+                Text(item.title)
+                    .grugText(.micro)
+                    .foregroundStyle(selected ? palette.ink : palette.soft)
+                    .lineLimit(1)
+            }
+            .frame(minWidth: 46, minHeight: 58)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.grugPress)
+        .accessibilityLabel("\(item.title)，\(item.subtitle)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func replayWelcome() {
+        triggerLightHaptic()
+        if reduceMotion {
+            preferences.hasFinishedFirstRun = false
+        } else {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                preferences.hasFinishedFirstRun = false
+            }
+        }
+    }
+
+    private func triggerLightHaptic() {
+        guard preferences.hapticsEnabled else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     // MARK: - 数据
