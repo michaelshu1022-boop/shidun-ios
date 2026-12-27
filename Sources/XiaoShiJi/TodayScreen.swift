@@ -563,7 +563,8 @@ struct TodayScreen: View {
                     onCycleOrder: { reorderPhotos($0) },
                     onPhysicsEvent: { pebbleBurst += 1 }
                 )
-                .frame(maxWidth: .infinity, height: stageHeight)
+                .frame(maxWidth: .infinity)
+                .frame(height: stageHeight)
                 .allowsHitTesting(!isDoodling)
                 .zIndex(1)
             }
