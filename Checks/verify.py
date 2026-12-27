@@ -631,7 +631,8 @@ def _read_ttf_cmap_codepoints(buf: bytes) -> set[int]:
 
 def check_grug_integration(entries: list[tuple[str, str]]) -> None:
     # 5.1 手写字体与双 Info.plist UIAppFonts + 语录全字符 cmap 覆盖
-    font_name = "Yozai-Medium-SC.ttf"
+    font_name = "GrugHandSC.ttf"
+    font_postscript_name = "GrugHandSC-Regular"
     font_path = ROOT / "Resources" / "Fonts" / font_name
     font_license = ROOT / "Resources" / "Fonts" / "LICENSE-OFL.txt"
     check(
@@ -692,9 +693,9 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
     if grug_font_path.is_file():
         grug_font_src = grug_font_path.read_text(encoding="utf-8")
         check(
-            f'"{font_name}"' in grug_font_src,
-            f"GrugFont.swift 注册文件名与 {font_name} 一致",
-            f"GrugFont.swift 中未找到 {font_name}",
+            f'"{font_name}"' in grug_font_src and f'"{font_postscript_name}"' in grug_font_src,
+            f"GrugFont.swift 注册文件名（{font_name}）与 PostScript 名（{font_postscript_name}）一致",
+            f"GrugFont.swift 缺少 {font_name} 或 {font_postscript_name}",
         )
 
     # 5.2 Lottie 5 个标准 Bodymovin JSON 资产
@@ -761,6 +762,16 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         not missing_v2_swift,
         f"v2 每日手帐新增的 {len(expected_v2_swift)} 个核心 Swift 文件均存在",
         f"缺少 v2 新增 Swift 文件: {missing_v2_swift}",
+    )
+
+    expected_v3_swift = [
+        "Sources/XiaoShiJi/FallingPebblesView.swift",
+    ]
+    missing_v3_swift = [rel for rel in expected_v3_swift if not (ROOT / rel).is_file()]
+    check(
+        not missing_v3_swift,
+        f"v3 新增核心 Swift 文件存在：{expected_v3_swift}",
+        f"缺少 v3 新增 Swift 文件: {missing_v3_swift}",
     )
 
     # 5.4 XiaoShiJi.xcodeproj/project.pbxproj 完整性与双 Target 校验
@@ -847,9 +858,9 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         only_disk = sorted(disk_swift - pbx_swift)
         only_pbx = sorted(pbx_swift - disk_swift)
         check(
-            disk_swift == pbx_swift,
+            disk_swift == pbx_swift and len(disk_swift) == 40,
             f"磁盘 Swift 文件与 project.pbxproj 100% 一致（共 {len(disk_swift)} 个）",
-            f"Swift 文件与 pbxproj 不一致：仅磁盘 {only_disk}，仅 pbxproj {only_pbx}",
+            f"Swift 文件与 pbxproj 不一致或数量非 40（当前 {len(disk_swift)} 个）：仅磁盘 {only_disk}，仅 pbxproj {only_pbx}",
         )
 
         # 解析 buildFile -> fileRef 映射与双 target Sources / Resources Build Phase
@@ -901,12 +912,21 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
             "Sources/XiaoShiJi/JournalPhotoStore.swift",
             "Sources/XiaoShiJi/PhotoStackView.swift",
             "Sources/XiaoShiJi/GrugCalendarSheet.swift",
+            "Sources/XiaoShiJi/FallingPebblesView.swift",
         }
         check(
             expected_app_new.issubset(app_sources)
+            and len(app_sources) == 36
             and not any(p.startswith("Sources/XiaoShiJiWidget/") for p in app_sources),
             f"XiaoShiJi target Sources 归属正确（共 {len(app_sources)} 个 Swift 文件）",
-            f"XiaoShiJi target Sources 缺失或越界：缺失 {sorted(expected_app_new - app_sources)}",
+            f"XiaoShiJi target Sources 缺失、数量非 36（当前 {len(app_sources)}）或越界：缺失 {sorted(expected_app_new - app_sources)}",
+        )
+
+        pebbles_rel = "Sources/XiaoShiJi/FallingPebblesView.swift"
+        check(
+            pebbles_rel in app_sources and pebbles_rel not in widget_sources,
+            "FallingPebblesView.swift 仅归属 XiaoShiJi target（未进入 XiaoShiJiWidget）",
+            "FallingPebblesView.swift target 归属异常（必须仅归属 XiaoShiJi）",
         )
 
         expected_widget_new = {
@@ -937,10 +957,11 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         ]
         check(
             expected_widget_new.issubset(widget_sources)
+            and len(widget_sources) == 13
             and not forbidden_widget_swift
             and not widget_bad_imports,
             f"XiaoShiJiWidget target Sources 归属准确且轻量（{len(widget_sources)} 个文件，无 SwiftData/PencilKit/Lottie）",
-            f"XiaoShiJiWidget Sources 异常：缺失 {sorted(expected_widget_new - widget_sources)}，禁用文件 {sorted(forbidden_widget_swift)}，禁用 import {widget_bad_imports}",
+            f"XiaoShiJiWidget Sources 异常（当前 {len(widget_sources)} 个，应为 13）：缺失 {sorted(expected_widget_new - widget_sources)}，禁用文件 {sorted(forbidden_widget_swift)}，禁用 import {widget_bad_imports}",
         )
 
         expected_app_res = {
@@ -1055,6 +1076,58 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         f"Preferences.swift 的 PaperSurface 缺少 lavender 或套数不为 10：{surface_cases}",
     )
 
+    # 5.6 v3 核心组件与全仓零 .monospacedDigit( 防回归红线
+    icons_path = ROOT / "Sources" / "Shared" / "Support" / "GrugIcons.swift"
+    if icons_path.is_file():
+        icons_src = icons_path.read_text(encoding="utf-8")
+        has_doodle_enum = "enum GrugDailyDoodleKind" in icons_src
+        has_doodle_icon = "struct GrugDailyDoodleIcon" in icons_src
+        doodle_cases: list[str] = []
+        if has_doodle_enum:
+            doodle_block = icons_src.split("enum GrugDailyDoodleKind", 1)[-1].split("public static func", 1)[0]
+            doodle_cases = re.findall(r"^\s*case\s+(\w+)", doodle_block, flags=re.M)
+        check(
+            has_doodle_enum and len(doodle_cases) == 16 and has_doodle_icon,
+            f"GrugIcons.swift 包含 enum GrugDailyDoodleKind（{len(doodle_cases)} 个 case）与 struct GrugDailyDoodleIcon",
+            f"GrugIcons.swift 缺少 GrugDailyDoodleKind(16 case)/GrugDailyDoodleIcon（当前 enum={has_doodle_enum}, cases={len(doodle_cases)}, icon={has_doodle_icon}）",
+        )
+
+    photo_store_path = ROOT / "Sources" / "XiaoShiJi" / "JournalPhotoStore.swift"
+    if photo_store_path.is_file():
+        photo_store_src = photo_store_path.read_text(encoding="utf-8")
+        check(
+            "struct PhotoCanvasPlacement" in photo_store_src,
+            "JournalPhotoStore.swift 包含 struct PhotoCanvasPlacement",
+            "JournalPhotoStore.swift 缺少 struct PhotoCanvasPlacement",
+        )
+
+    today_path = ROOT / "Sources" / "XiaoShiJi" / "TodayScreen.swift"
+    if today_path.is_file():
+        today_src = today_path.read_text(encoding="utf-8")
+        today_v3_symbols = ("FallingPebblesView(", "GrugDailyDoodleIcon(")
+        missing_today_v3 = [sym for sym in today_v3_symbols if sym not in today_src]
+        check(
+            not missing_today_v3,
+            "TodayScreen.swift 已接入 FallingPebblesView 与 GrugDailyDoodleIcon",
+            f"TodayScreen.swift 缺少 v3 核心接入: {missing_today_v3}",
+        )
+
+    # 全仓防回归红线：Sources/ 下全部 Swift 文件中严禁 .monospacedDigit( 调用（防止自定义手绘字体数字退回系统字体）
+    all_source_swift = sorted((ROOT / "Sources").rglob("*.swift"))
+    monospaced_hits: list[str] = []
+    for path in all_source_swift:
+        raw = path.read_text(encoding="utf-8")
+        code_only = _SWIFT_TOKEN_RE.sub(lambda m: "\n" * m.group(0).count("\n"), raw)
+        rel = path.relative_to(ROOT).as_posix()
+        for lineno, line in enumerate(code_only.splitlines(), start=1):
+            if re.search(r"\.\s*monospacedDigit\s*\(", line):
+                monospaced_hits.append(f"{rel}:{lineno}")
+    check(
+        not monospaced_hits,
+        f"Sources/ 全部 {len(all_source_swift)} 个 Swift 文件零 .monospacedDigit( 调用（手绘数字防回归红线通过）",
+        f"检出 {len(monospaced_hits)} 处禁止的 .monospacedDigit( 调用（会导致手绘字体数字回退系统字体）: {', '.join(monospaced_hits)}",
+    )
+
 
 # ──────────────────────────────────────────────────────────────
 
@@ -1068,7 +1141,7 @@ def main() -> int:
     check_resources()
     print("[4] Swift 源文件体检")
     check_swift()
-    print("[5] Grug v2：字体 cmap、Lottie、pbxproj 与双小组件")
+    print("[5] Grug v3：字体 cmap、Lottie、pbxproj、双小组件与手绘红线")
     check_grug_integration(entries)
 
     print("\n".join(notes))

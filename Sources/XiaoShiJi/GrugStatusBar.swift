@@ -149,9 +149,9 @@ private struct GrugHandDrawnBattery: View {
                     }
                 }
 
-                // 居中手写电量数字（如 100 / 84 / 18）
+                // 居中手写电量数字（如 100 / 84 / 18，使用固定手绘字体不叠加等宽修饰器）
                 Text("\(percentage)")
-                    .font(GrugFont.fixed(size: 10.5).monospacedDigit())
+                    .font(GrugFont.fixed(size: 10.5))
                     .foregroundStyle(digitColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)

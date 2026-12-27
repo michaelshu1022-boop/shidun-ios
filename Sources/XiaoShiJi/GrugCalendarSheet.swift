@@ -172,6 +172,11 @@ public struct GrugCalendarSheet: View {
                     Text("小石月历")
                         .grugText(.title)
                         .foregroundStyle(activePalette.ink)
+
+                    GrugDailyDoodleIcon(dayNumber: selectedDayNumber, size: 16.5, lineWidth: 1.45)
+                        .foregroundStyle(activePalette.seal.opacity(0.88))
+                        .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: selectedDayNumber)))
+                        .accessibilityHidden(true)
                 }
 
                 Text(
@@ -253,7 +258,8 @@ public struct GrugCalendarSheet: View {
                 Text(DateLabels.month(displayedMonth))
                     .grugText(.sectionTitle)
                     .foregroundStyle(activePalette.ink)
-                    .monospacedDigit()
+                    .shadow(color: activePalette.ink.opacity(0.16), radius: 0, x: 0.3, y: 0.25)
+                    .rotationEffect(.degrees(-0.7))
 
                 if !isDisplayingCurrentMonth {
                     Button {
@@ -341,6 +347,12 @@ public struct GrugCalendarSheet: View {
         let hasContent = !isFuture && (status?.hasAnyContent ?? false)
         let seed = CGFloat(dayOfMonth) * 0.73 + 1.1
 
+        let digitColor = isFuture
+            ? activePalette.soft.opacity(0.30)
+            : (isToday ? activePalette.seal : activePalette.ink)
+        let isEmphasized = isToday || isSelected || hasContent
+        let showsMiniDoodle = !isFuture && (hasContent || isSelected)
+
         return Button {
             guard !isFuture else { return }
             fireLightHaptic()
@@ -386,12 +398,33 @@ public struct GrugCalendarSheet: View {
                     }
 
                     Text("\(dayOfMonth)")
-                        .font(GrugFont.fixed(size: 14.5).monospacedDigit())
-                        .foregroundStyle(
-                            isFuture
-                                ? activePalette.soft.opacity(0.30)
-                                : (isToday ? activePalette.seal : activePalette.ink)
+                        .font(GrugFont.fixed(size: isEmphasized ? 15.5 : 14.5))
+                        .foregroundStyle(digitColor)
+                        .shadow(
+                            color: isFuture ? .clear : digitColor.opacity(isEmphasized ? 0.24 : 0.12),
+                            radius: 0,
+                            x: 0.35,
+                            y: 0.25
                         )
+                        .rotationEffect(.degrees(Self.handwrittenDigitTilt(for: dayNumber)))
+
+                    if showsMiniDoodle {
+                        ZStack {
+                            Circle()
+                                .fill(activePalette.card.opacity(0.92))
+                                .frame(width: 13.5, height: 13.5)
+
+                            GrugDailyDoodleIcon(dayNumber: dayNumber, size: 11, lineWidth: 1.15)
+                                .foregroundStyle(
+                                    (isToday || isSelected)
+                                        ? activePalette.seal
+                                        : activePalette.ink.opacity(0.84)
+                                )
+                                .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: dayNumber)))
+                        }
+                        .offset(x: 13, y: -12)
+                        .accessibilityHidden(true)
+                    }
                 }
                 .frame(width: 36, height: 36)
 
@@ -830,6 +863,12 @@ public struct GrugCalendarSheet: View {
         let cal = makeGregorianCalendar()
         let parts = cal.dateComponents([.year, .month], from: date)
         return cal.date(from: parts) ?? cal.startOfDay(for: date)
+    }
+
+    /// 极微小的确定性手绘数字倾角（-2.5° ... +2.5°），避免日历格数字机械齐平。
+    private static func handwrittenDigitTilt(for dayNumber: Int) -> Double {
+        let base = GrugDailyDoodleKind.tiltDegrees(forDayNumber: dayNumber &+ 37)
+        return (base / 6.0) * 2.5
     }
 }
 

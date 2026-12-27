@@ -292,8 +292,10 @@ private struct OfficialLottieRepresentable: UIViewRepresentable {
             lottieView.stop()
             lottieView.currentProgress = 0
             lottieView.play()
-        } else if !lottieView.isAnimationPlaying && loopMode != .playOnce {
-            lottieView.play()
+        } else if !lottieView.isAnimationPlaying {
+            if loopMode != .playOnce || lottieView.currentProgress < 0.999 {
+                lottieView.play()
+            }
         }
     }
 
@@ -366,6 +368,92 @@ private struct OfficialLottieRepresentable: UIViewRepresentable {
 // MARK: - 引擎 B：纯 SwiftUI Bodymovin / Lottie 矢量解析与 60fps 渲染引擎
 
 @MainActor
+private final class LottiePlaybackClock {
+    private var lastTickTimestamp: TimeInterval?
+    private var smoothedDelta: Double?
+    private(set) var elapsedSeconds: Double = 0
+    private(set) var reachedPlayOnceEnd: Bool = false
+
+    func reset() {
+        lastTickTimestamp = nil
+        smoothedDelta = nil
+        elapsedSeconds = 0
+        reachedPlayOnceEnd = false
+    }
+
+    func markPaused() {
+        lastTickTimestamp = nil
+        smoothedDelta = nil
+    }
+
+    func advance(
+        to date: Date,
+        speed: Double,
+        documentDuration: Double,
+        loopMode: GrugLottieLoopMode
+    ) -> Double {
+        let safeDuration = max(0.001, documentDuration)
+        let effectiveSpeed = max(0.05, speed)
+        let now = date.timeIntervalSinceReferenceDate
+
+        let stepDt: Double
+        if let last = lastTickTimestamp {
+            let raw = now - last
+            if raw <= 0 {
+                stepDt = 0
+            } else {
+                // 单帧时间上限钳制为 50ms，避免后台唤醒或偶发掉帧造成跳帧
+                let clamped = min(raw, 1.0 / 20.0)
+                if effectiveSpeed < 1.0, let prev = smoothedDelta, clamped >= 0.002, clamped <= 0.045 {
+                    // 慢速播放时对微小帧间隔抖动做轻量平滑，确保 60/120Hz 均丝滑无卡顿
+                    let filtered = prev * 0.22 + clamped * 0.78
+                    smoothedDelta = filtered
+                    stepDt = filtered
+                } else {
+                    smoothedDelta = clamped
+                    stepDt = clamped
+                }
+            }
+        } else {
+            stepDt = 0
+        }
+        lastTickTimestamp = now
+
+        if !(loopMode == .playOnce && reachedPlayOnceEnd) {
+            elapsedSeconds += stepDt * effectiveSpeed
+        }
+
+        switch loopMode {
+        case .loop:
+            if elapsedSeconds >= safeDuration {
+                elapsedSeconds = elapsedSeconds.truncatingRemainder(dividingBy: safeDuration)
+            }
+            reachedPlayOnceEnd = false
+            return max(0.0, min(1.0, elapsedSeconds / safeDuration))
+
+        case .playOnce:
+            if elapsedSeconds >= safeDuration {
+                elapsedSeconds = safeDuration
+                reachedPlayOnceEnd = true
+                return 1.0
+            }
+            reachedPlayOnceEnd = false
+            return max(0.0, min(1.0, elapsedSeconds / safeDuration))
+
+        case .autoReverse:
+            let cycle = safeDuration * 2.0
+            if elapsedSeconds >= cycle {
+                elapsedSeconds = elapsedSeconds.truncatingRemainder(dividingBy: cycle)
+            }
+            reachedPlayOnceEnd = false
+            let normalized = elapsedSeconds / safeDuration
+            let folded = normalized <= 1.0 ? normalized : (2.0 - normalized)
+            return max(0.0, min(1.0, folded))
+        }
+    }
+}
+
+@MainActor
 private struct NativeLottieCanvasView: View {
 
     let asset: GrugLottieAsset
@@ -377,24 +465,25 @@ private struct NativeLottieCanvasView: View {
     let reduceMotion: Bool
     let isActive: Bool
 
-    @State private var playbackStartDate: Date = .now
+    @State private var clock = LottiePlaybackClock()
     @State private var hasFinishedPlayOnce: Bool = false
+    @State private var playOnceSession: Int = 0
 
-    private struct PlaybackTaskKey: Equatable, Hashable, Sendable {
+    private struct PlayOnceMonitorKey: Equatable, Hashable, Sendable {
         let asset: GrugLottieAsset
         let loopMode: GrugLottieLoopMode
         let playTrigger: Int
-        let speed: Double
+        let playOnceSession: Int
         let reduceMotion: Bool
         let isActive: Bool
     }
 
-    private var taskKey: PlaybackTaskKey {
-        PlaybackTaskKey(
+    private var monitorKey: PlayOnceMonitorKey {
+        PlayOnceMonitorKey(
             asset: asset,
             loopMode: loopMode,
             playTrigger: playTrigger,
-            speed: speed,
+            playOnceSession: playOnceSession,
             reduceMotion: reduceMotion,
             isActive: isActive
         )
@@ -423,29 +512,55 @@ private struct NativeLottieCanvasView: View {
             }
         }
         .onChange(of: playTrigger) { _, _ in
-            playbackStartDate = .now
-            hasFinishedPlayOnce = false
+            resetPlayback()
         }
         .onChange(of: asset) { _, _ in
-            playbackStartDate = .now
-            hasFinishedPlayOnce = false
+            resetPlayback()
         }
-        .task(id: taskKey) {
-            playbackStartDate = .now
-            hasFinishedPlayOnce = false
-
+        .onChange(of: loopMode) { _, _ in
+            resetPlayback()
+        }
+        .onChange(of: isActive) { _, active in
+            if !active {
+                clock.markPaused()
+            }
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced {
+                clock.markPaused()
+            } else if loopMode == .playOnce {
+                resetPlayback()
+            }
+        }
+        .onDisappear {
+            clock.markPaused()
+        }
+        .task(id: monitorKey) {
             guard loopMode == .playOnce,
                   !reduceMotion,
                   isActive,
+                  !hasFinishedPlayOnce,
                   let duration = playOnceDuration else {
                 return
             }
-            let effectiveSpeed = max(0.05, speed)
-            let waitSeconds = duration / effectiveSpeed + 0.04
-            try? await Task.sleep(for: .seconds(waitSeconds))
-            guard !Task.isCancelled else { return }
-            hasFinishedPlayOnce = true
+
+            while !Task.isCancelled {
+                if clock.reachedPlayOnceEnd || clock.elapsedSeconds >= duration - 0.0005 {
+                    hasFinishedPlayOnce = true
+                    return
+                }
+                let effectiveSpeed = max(0.05, speed)
+                let remaining = max(0.0, duration - clock.elapsedSeconds) / effectiveSpeed
+                let sleepStep = min(0.35, max(0.03, remaining + 0.02))
+                try? await Task.sleep(for: .seconds(sleepStep))
+            }
         }
+    }
+
+    private func resetPlayback() {
+        clock.reset()
+        hasFinishedPlayOnce = false
+        playOnceSession &+= 1
     }
 
     private func currentFrame(for document: LottieDocument, at date: Date) -> Double {
@@ -456,21 +571,27 @@ private struct NativeLottieCanvasView: View {
         if loopMode == .playOnce && hasFinishedPlayOnce {
             return document.outPoint
         }
-
-        let effectiveSpeed = max(0.05, speed)
-        let elapsed = max(0.0, date.timeIntervalSince(playbackStartDate)) * effectiveSpeed
-        let cycles = elapsed / max(0.001, document.duration)
-
-        let progress: Double
-        switch loopMode {
-        case .loop:
-            progress = cycles.truncatingRemainder(dividingBy: 1.0)
-        case .playOnce:
-            progress = min(1.0, cycles)
-        case .autoReverse:
-            let mod2 = cycles.truncatingRemainder(dividingBy: 2.0)
-            progress = mod2 <= 1.0 ? mod2 : (2.0 - mod2)
+        if !isActive {
+            let safeDuration = max(0.001, document.duration)
+            let progress: Double
+            switch loopMode {
+            case .loop:
+                progress = (clock.elapsedSeconds / safeDuration).truncatingRemainder(dividingBy: 1.0)
+            case .playOnce:
+                progress = min(1.0, clock.elapsedSeconds / safeDuration)
+            case .autoReverse:
+                let normalized = (clock.elapsedSeconds / safeDuration).truncatingRemainder(dividingBy: 2.0)
+                progress = normalized <= 1.0 ? normalized : (2.0 - normalized)
+            }
+            return document.inPoint + max(0.0, min(1.0, progress)) * span
         }
+
+        let progress = clock.advance(
+            to: date,
+            speed: speed,
+            documentDuration: document.duration,
+            loopMode: loopMode
+        )
         return document.inPoint + progress * span
     }
 }
@@ -725,9 +846,9 @@ private enum LottieCubicBezierSolver {
 
         // 先尝试牛顿迭代，快速收敛
         var u = t
-        for _ in 0..<6 {
+        for _ in 0..<8 {
             let err = sampleCurve(u, cx1, cx2) - t
-            if abs(err) < 1e-5 {
+            if abs(err) < 1e-6 {
                 return sampleCurve(u, y1, y2)
             }
             let d = sampleDerivative(u, cx1, cx2)
@@ -739,9 +860,9 @@ private enum LottieCubicBezierSolver {
         var lo = 0.0
         var hi = 1.0
         u = t
-        for _ in 0..<14 {
+        for _ in 0..<18 {
             let x = sampleCurve(u, cx1, cx2)
-            if abs(x - t) < 1e-5 { break }
+            if abs(x - t) < 1e-6 { break }
             if x < t { lo = u } else { hi = u }
             u = 0.5 * (lo + hi)
         }
@@ -799,7 +920,7 @@ private struct LottieVectorProperty: Decodable, Sendable {
                 return startVec
             }
             let endVec = next.start ?? curr.end ?? startVec
-            let rawT = (frame - curr.time) / (next.time - curr.time)
+            let rawT = max(0.0, min(1.0, (frame - curr.time) / (next.time - curr.time)))
             let easedT: Double
             if let o = curr.outTangent, let i = curr.inTangent {
                 easedT = LottieCubicBezierSolver.evaluate(t: rawT, x1: o.x, y1: o.y, x2: i.x, y2: i.y)
@@ -1046,7 +1167,7 @@ private struct LottieShapeProperty: Decodable, Sendable {
                 return s.toPath()
             }
             guard let e = next.start ?? curr.end else { return s.toPath() }
-            let rawT = (frame - curr.time) / (next.time - curr.time)
+            let rawT = max(0.0, min(1.0, (frame - curr.time) / (next.time - curr.time)))
             let easedT: Double
             if let o = curr.outTangent, let i = curr.inTangent {
                 easedT = LottieCubicBezierSolver.evaluate(t: rawT, x1: o.x, y1: o.y, x2: i.x, y2: i.y)

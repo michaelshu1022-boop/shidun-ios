@@ -130,7 +130,6 @@ struct ShelfScreen: View {
             Text(countLabel)
                 .grugText(.caption)
                 .foregroundStyle(palette.soft)
-                .monospacedDigit()
         }
     }
 
@@ -293,7 +292,6 @@ struct ShelfScreen: View {
                 Text("收于 \(DateLabels.day(entry.savedAt))")
                     .grugText(.label)
                     .foregroundStyle(palette.soft)
-                    .monospacedDigit()
             }
         }
         .padding(16)
@@ -364,7 +362,6 @@ struct ShelfScreen: View {
                     Text(DateLabels.day(entry.day))
                         .grugText(.label)
                         .foregroundStyle(palette.soft)
-                        .monospacedDigit()
                     if entry.hasDoodle {
                         GrugIcon(.pen, size: 12)
                             .foregroundStyle(palette.soft)
@@ -380,7 +377,6 @@ struct ShelfScreen: View {
                         Text(DateLabels.time(last))
                             .grugText(.label)
                             .foregroundStyle(palette.soft)
-                            .monospacedDigit()
                     }
                 }
                 Text(entry.text)

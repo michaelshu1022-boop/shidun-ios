@@ -14,9 +14,9 @@
 //   · sleepy    犯困：三石低落紧偎入暮，右上方浮现一弯极细手绘新月与微星
 //
 //  微动画（全部克制，遵循 Reduce Motion 与前后台生命周期）：
-//   · 呼吸：整体 1.0 ↔ 1.02 的极慢舒展起伏，约 4.4 秒一个周期
-//   · 微光脉冲：每 3~5.5 秒随机轻闪一次（isBlinking 控制微光亮度脉冲）
-//   · 轻点：轻压回弹 + 弹性微晃（-4.5° → +2.6° → 0°）+ 微光瞬间点亮
+//   · 呼吸：整体 1.0 ↔ 1.02 的极慢舒展起伏，约 6.0 秒一个沉静周期（放慢约 35%）
+//   · 微光脉冲：每 3.8~6.8 秒随机轻闪一次（isBlinking 控制微光亮度脉冲）
+//   · 轻点：温柔轻压回弹 + 舒缓弹性微晃（-3.8° → +2.1° → 0°）+ 微光柔和点亮
 //
 
 import SwiftUI
@@ -130,11 +130,11 @@ public struct Aliyi: View {
                 return
             }
             while !Task.isCancelled {
-                let wait = Double.random(in: 2.8...5.4)
+                let wait = Double.random(in: 3.8...6.8)
                 try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled else { break }
                 isBlinking = true
-                try? await Task.sleep(for: .milliseconds(240))
+                try? await Task.sleep(for: .milliseconds(320))
                 isBlinking = false
             }
         }
@@ -150,11 +150,12 @@ public struct Aliyi: View {
     private func syncBreathing() {
         if isLiving {
             guard !isBreathing else { return }
-            withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
+            // 放慢约 35%（单程 3.0s，完整一次呼吸约 6.0s），让叠石更沉静从容
+            withAnimation(.easeInOut(duration: 3.0).repeatForever(autoreverses: true)) {
                 isBreathing = true
             }
         } else {
-            withAnimation(.easeOut(duration: 0.2)) {
+            withAnimation(.easeOut(duration: 0.35)) {
                 isBreathing = false
             }
         }
@@ -166,24 +167,24 @@ public struct Aliyi: View {
         tapTask = Task { @MainActor in
             isBlinking = true
             if !reduceMotion {
-                withAnimation(.easeOut(duration: 0.09)) {
+                withAnimation(.easeOut(duration: 0.14)) {
                     isBouncing = true
-                    wobbleDegrees = -4.5
-                }
-            }
-            try? await Task.sleep(for: .milliseconds(110))
-            guard !Task.isCancelled else { return }
-            if !reduceMotion {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.48)) {
-                    isBouncing = false
-                    wobbleDegrees = 2.6
+                    wobbleDegrees = -3.8
                 }
             }
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
+            if !reduceMotion {
+                withAnimation(.spring(response: 0.56, dampingFraction: 0.72)) {
+                    isBouncing = false
+                    wobbleDegrees = 2.1
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
             isBlinking = false
             if !reduceMotion {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.62)) {
+                withAnimation(.spring(response: 0.65, dampingFraction: 0.78)) {
                     wobbleDegrees = 0
                 }
             }

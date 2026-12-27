@@ -65,7 +65,7 @@
 	<string>© 2026 小石记</string>
 	<key>UIAppFonts</key>
 	<array>
-		<string>Yozai-Medium-SC.ttf</string>
+		<string>GrugHandSC.ttf</string>
 	</array>
 	<key>NSSupportsLiveActivities</key>
 	<false/>

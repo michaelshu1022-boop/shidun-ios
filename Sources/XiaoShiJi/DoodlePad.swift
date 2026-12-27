@@ -78,6 +78,10 @@ struct DoodlePad: View {
         SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
     }
 
+    private var inlineToolbarSpring: Animation {
+        .spring(response: 0.52, dampingFraction: 0.86)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             canvasStage
@@ -87,12 +91,13 @@ struct DoodlePad: View {
                         reduceMotion
                             ? .opacity
                             : .asymmetric(
-                                insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.96, anchor: .top)),
-                                removal: .opacity.combined(with: .scale(scale: 0.97, anchor: .top))
+                                insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.97, anchor: .top)),
+                                removal: .opacity.combined(with: .scale(scale: 0.98, anchor: .top))
                             )
                     )
             }
         }
+        .animation(reduceMotion ? .none : inlineToolbarSpring, value: showsToolbar)
         .onAppear {
             width = preferences.penWidth
         }
@@ -168,7 +173,7 @@ struct DoodlePad: View {
         }
     }
 
-    /// Grug 直画画布右下角极轻悬浮钮：仅一个轻盈手绘笔图标开关工具条（触控热区 44×44pt）。
+    /// Grug 直画画布右下角极轻悬浮钮：柔和纸面托底，叠加在照片周围也清晰易点（触控热区 44×44pt）。
     private var inlineCanvasControls: some View {
         HStack(spacing: 2) {
             if !drawing.strokes.isEmpty && !showsToolbar {
@@ -178,10 +183,21 @@ struct DoodlePad: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
                 } label: {
-                    GrugIcon(.trash, size: 15, lineWidth: 1.55)
-                        .foregroundStyle(palette.soft.opacity(0.72))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                    ZStack {
+                        SketchFrame(wobble: 1.3, seed: 3.1)
+                            .fill(palette.background.opacity(0.86))
+                            .frame(width: 34, height: 34)
+                        SketchFrame(wobble: 1.3, seed: 3.1)
+                            .stroke(
+                                palette.ink.opacity(0.22),
+                                style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round)
+                            )
+                            .frame(width: 34, height: 34)
+                        GrugIcon(.trash, size: 15, lineWidth: 1.55)
+                            .foregroundStyle(palette.soft.opacity(0.82))
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
                 .accessibilityLabel("清空画布")
@@ -192,7 +208,7 @@ struct DoodlePad: View {
                 if reduceMotion {
                     showsToolbar.toggle()
                 } else {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.76)) {
+                    withAnimation(inlineToolbarSpring) {
                         showsToolbar.toggle()
                     }
                 }
@@ -202,17 +218,18 @@ struct DoodlePad: View {
             } label: {
                 ZStack {
                     SketchFrame(wobble: 1.4, seed: 1.9)
-                        .fill(palette.background.opacity(0.84))
+                        .fill(palette.background.opacity(0.88))
                         .frame(width: 36, height: 36)
                     SketchFrame(wobble: 1.4, seed: 1.9)
                         .stroke(
-                            showsToolbar ? palette.seal.opacity(0.68) : palette.ink.opacity(0.28),
+                            showsToolbar ? palette.seal.opacity(0.72) : palette.ink.opacity(0.30),
                             style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
                         )
                         .frame(width: 36, height: 36)
                     GrugIcon(showsToolbar ? .chevronUp : tool.grugIcon, size: 15, lineWidth: 1.65)
-                        .foregroundStyle(showsToolbar ? palette.seal : palette.ink.opacity(0.78))
+                        .foregroundStyle(showsToolbar ? palette.seal : palette.ink.opacity(0.84))
                 }
+                .shadow(color: palette.ink.opacity(palette.isDark ? 0.20 : 0.07), radius: 5, y: 2)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -279,7 +296,19 @@ struct DoodlePad: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, style == .inlineGrug ? 8 : 0)
+        .padding(.vertical, style == .inlineGrug ? 6 : 2)
+        .background {
+            if style == .inlineGrug {
+                SketchCardBackground(
+                    fill: palette.background.opacity(0.90),
+                    border: palette.ink.opacity(0.20),
+                    lineWidth: 1.3,
+                    seed: 5.4
+                )
+                .shadow(color: palette.ink.opacity(palette.isDark ? 0.22 : 0.06), radius: 8, y: 3)
+            }
+        }
     }
 
     private func toolChip(_ item: PenTool) -> some View {

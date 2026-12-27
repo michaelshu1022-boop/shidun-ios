@@ -54,10 +54,11 @@ struct WisdomProvider: AppIntentTimelineProvider {
 
     func placeholder(in context: Context) -> WisdomEntry {
         let now = Date()
+        let daily = DailyWisdom(calendar: .autoupdatingCurrent)
         let first = WisdomLibrary.all.first ?? .placeholder
         return WisdomEntry(
             date: now,
-            dayNumber: 0,
+            dayNumber: daily.dayNumber(of: now),
             text: first.text,
             dayLabel: DateLabels.day(now),
             compactDateLabel: DateLabels.compactDay(now),
@@ -287,10 +288,11 @@ struct WidgetStone: View {
     }
 }
 
-/// 大号组件无涂鸦时的手绘留白舞台：天然叠石 + 手绘太阳线描 + 微弯地平线（纯粹一纸一墨）。
+/// 大号组件无涂鸦时的手绘留白舞台：天然叠石 + 当日随机手绘小图标 + 微弯地平线（纯粹一纸一墨）。
 private struct WidgetLargeEmptyStage: View {
 
     var ink: Color
+    var dayNumber: Int = 0
 
     var body: some View {
         ZStack {
@@ -336,8 +338,9 @@ private struct WidgetLargeEmptyStage: View {
                 .padding(.bottom, 6)
 
                 VStack(spacing: 6) {
-                    GrugIcon(.sun, size: 38, lineWidth: 1.8)
+                    GrugDailyDoodleIcon(dayNumber: dayNumber, size: 36, lineWidth: 1.8)
                         .foregroundStyle(ink.opacity(0.80))
+                        .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: dayNumber)))
                     Spacer(minLength: 0)
                 }
                 .frame(height: 92)
@@ -411,11 +414,17 @@ struct XiaoShiJiWidgetEntryView: View {
                     .frame(width: 44, height: 5)
                     .accessibilityHidden(true)
 
-                Text("小石记 · \(entry.dotDateLabel)")
-                    .font(GrugFont.micro)
-                    .foregroundStyle(palette.soft)
-                    .monospacedDigit()
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    GrugDailyDoodleIcon(dayNumber: entry.dayNumber, size: 12, lineWidth: 1.2)
+                        .foregroundStyle(palette.soft)
+                        .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
+                        .accessibilityHidden(true)
+
+                    Text("小石记 · \(entry.dotDateLabel)")
+                        .font(GrugFont.micro)
+                        .foregroundStyle(palette.soft)
+                        .lineLimit(1)
+                }
             }
             .padding(16)
         }
@@ -472,13 +481,19 @@ struct XiaoShiJiWidgetEntryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
 
-                // 底部极简落款 + 手绘细线
-                HStack(alignment: .center, spacing: 10) {
-                    Text("小石记 · \(entry.dotDateLabel)")
-                        .font(GrugFont.micro)
-                        .foregroundStyle(palette.soft)
-                        .monospacedDigit()
-                        .lineLimit(1)
+                // 底部极简落款 + 当日手绘图标 + 手绘细线
+                HStack(alignment: .center, spacing: 8) {
+                    HStack(spacing: 4) {
+                        GrugDailyDoodleIcon(dayNumber: entry.dayNumber, size: 12.5, lineWidth: 1.25)
+                            .foregroundStyle(palette.soft)
+                            .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
+                            .accessibilityHidden(true)
+
+                        Text("小石记 · \(entry.dotDateLabel)")
+                            .font(GrugFont.micro)
+                            .foregroundStyle(palette.soft)
+                            .lineLimit(1)
+                    }
 
                     SketchUnderline(seed: 1.7)
                         .stroke(
@@ -522,7 +537,7 @@ struct XiaoShiJiWidgetEntryView: View {
                                 .padding(.vertical, 4)
                                 .accessibilityHidden(true)
                         } else {
-                            WidgetLargeEmptyStage(ink: palette.ink)
+                            WidgetLargeEmptyStage(ink: palette.ink, dayNumber: entry.dayNumber)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -549,11 +564,17 @@ struct XiaoShiJiWidgetEntryView: View {
 
                     Spacer(minLength: 0)
 
-                    Text("小石记 · \(entry.dotDateLabel)")
-                        .font(GrugFont.label)
-                        .foregroundStyle(palette.soft)
-                        .monospacedDigit()
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        GrugDailyDoodleIcon(dayNumber: entry.dayNumber, size: 14, lineWidth: 1.35)
+                            .foregroundStyle(palette.soft)
+                            .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
+                            .accessibilityHidden(true)
+
+                        Text("小石记 · \(entry.dotDateLabel)")
+                            .font(GrugFont.label)
+                            .foregroundStyle(palette.soft)
+                            .lineLimit(1)
+                    }
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -568,11 +589,11 @@ struct XiaoShiJiWidgetEntryView: View {
     private var lockScreenRectangularView: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
-                GrugIcon(.sun, size: 11, lineWidth: 1.4)
+                GrugDailyDoodleIcon(dayNumber: entry.dayNumber, size: 11.5, lineWidth: 1.35)
+                    .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
                     .accessibilityHidden(true)
                 Text("小石记 · \(entry.dotDateLabel)")
                     .font(GrugFont.micro)
-                    .monospacedDigit()
             }
             .opacity(0.82)
             .lineLimit(1)
@@ -592,7 +613,8 @@ struct XiaoShiJiWidgetEntryView: View {
     // MARK: 5. 锁屏圆形（.accessoryCircular · 叠石 + 当日日期号）
 
     private var lockScreenCircularView: some View {
-        ZStack {
+        let digitTilt = (GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber &+ 37) / 6.0) * 2.2
+        return ZStack {
             AccessoryWidgetBackground()
 
             VStack(spacing: 1) {
@@ -602,8 +624,8 @@ struct XiaoShiJiWidgetEntryView: View {
                     size: 24
                 )
                 Text(entry.dayOfMonthLabel)
-                    .font(GrugFont.fixed(size: 12))
-                    .monospacedDigit()
+                    .font(GrugFont.fixed(size: 12.5))
+                    .rotationEffect(.degrees(digitTilt))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }

@@ -54,7 +54,7 @@ targets:
         buildPhase: resources
       - path: Resources/zh-Hans.lproj
         buildPhase: resources
-      - path: Resources/Fonts/Yozai-Medium-SC.ttf
+      - path: Resources/Fonts/GrugHandSC.ttf
         buildPhase: resources
       - path: Resources/Fonts/LICENSE-OFL.txt
         buildPhase: resources
@@ -104,7 +104,7 @@ targets:
         buildPhase: resources
       - path: Resources/zh-Hans.lproj
         buildPhase: resources
-      - path: Resources/Fonts/Yozai-Medium-SC.ttf
+      - path: Resources/Fonts/GrugHandSC.ttf
         buildPhase: resources
       - path: Resources/Fonts/LICENSE-OFL.txt
         buildPhase: resources

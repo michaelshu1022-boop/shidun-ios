@@ -171,7 +171,6 @@ struct StoneDetailView: View {
         Text(DateLabels.dayWithWeekday(date))
             .grugText(.caption)
             .foregroundStyle(palette.soft)
-            .monospacedDigit()
     }
 
     private var statement: some View {

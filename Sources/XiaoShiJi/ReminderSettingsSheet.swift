@@ -146,7 +146,7 @@ struct ReminderSettingsSheet: View {
             HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(clockText)
-                        .font(GrugFont.fixed(size: 30).monospacedDigit())
+                        .font(GrugFont.fixed(size: 30))
                         .foregroundStyle(palette.ink)
                         .accessibilityHidden(true)
                     Text("每天这个点")
@@ -200,7 +200,6 @@ struct ReminderSettingsSheet: View {
             Text("现在设的是 \(clockText)，轻声提醒不打扰。")
                 .grugText(.caption)
                 .foregroundStyle(palette.soft)
-                .monospacedDigit()
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)

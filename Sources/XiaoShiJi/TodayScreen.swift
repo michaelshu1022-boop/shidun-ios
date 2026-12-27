@@ -1,14 +1,15 @@
 //
 //  TodayScreen.swift
 //
-//  「小石记」极简 Grug 每日手帐单纸面主屏：
-//   · 极简手绘顶栏：左侧「小石记」+ 迷你非拟人叠石动效，右侧克制操作（涂鸦态撤销/完成，
-//     常态贴照片 PhotosPicker / 月历入口）+ 最右端 Grug 招牌手绘涂黑圆点（展开 10 套纸色条）；
-//   · 上半屏自由创作舞台：通透无边框纸面，点按直接涂鸦 + 拍立得堆积照片 PhotoStackView 清晰融合；
-//   · 中部纯净语录与无框随感：左对齐大字手写每日一句（长按抄下来 / 念给我听 / 分享卡片，无收藏），
-//     下方极简手写落款「小石记 M.d」（无分类标签、无多余角标）+ 一行原地记录手写随感；
-//   · 底部固定 Grug 横向手绘日历 Menu Bar：最左月历入口 + 近 30 天小篝火记录点 + 当前选中日高竖波浪手绘框
-//     （居中分享箭头 + 手绘微笑弧线，点按直达分享卡片）+ 最右四行叠字「明天 / 日出 / 再见 / 小石」。
+//  「小石记」极简 Grug v3 每日手帐单纸面主屏：
+//   · 慢节奏手绘纸面 + FallingPebblesView 细小石粒飘落层次；
+//   · 极简手绘顶栏：左侧「小石记」+ 慢速叠石动效（轻点洒下小石粒），右侧涂鸦态撤销/完成，
+//     常态手绘画笔 / 贴照片 PhotosPicker / 月历入口 + 最右招牌手绘涂黑圆点（10 套纸色条）；
+//   · 上半屏开放统一创作舞台（282pt）：涂鸦与物理拍立得照片同台融合（自由散落、磁吸扣合，
+//     涂鸦态照片原位保留不遮挡手势，可直接围绕照片随手涂画）；
+//   · 中部纯净手写每日一句 + 极简手写落款「小石记 M.d」（无系统等宽数字、无分类标签）+ 无框随感；
+//   · 底部固定 Grug 横向手绘日历条：月历入口 + 每天随机不重样的手绘小图标 GrugDailyDoodleIcon +
+//     微倾手写日期数字 + 当前选中日高竖波浪手绘分享框 + 最右慢速日出「明天 / 日出 / 再见 / 小石」。
 //
 
 import SwiftUI
@@ -20,11 +21,6 @@ import PhotosUI
 
 @MainActor
 struct TodayScreen: View {
-
-    private enum StageMode: Equatable {
-        case doodle
-        case photos
-    }
 
     @Environment(\.modelContext) private var modelContext
     @Environment(PreferencesStore.self) private var preferences
@@ -43,10 +39,11 @@ struct TodayScreen: View {
     @State private var toastTask: Task<Void, Never>?
     @State private var errorText: String?
 
-    // 创作舞台单次星芒动效
+    // 创作舞台单次星芒动效 & 纸面细小石粒触发
     @State private var stageSparkleTrigger = 0
     @State private var showStageSparkle = false
     @State private var stageSparkleTask: Task<Void, Never>?
+    @State private var pebbleBurst = 0
 
     // 10 套纸色快切条
     @State private var showPalettePicker = false
@@ -56,14 +53,13 @@ struct TodayScreen: View {
     @State private var isEditingNote = false
     @FocusState private var noteFocused: Bool
 
-    // 涂鸦与堆积照片
+    // 开放画布：涂鸦 + 物理照片同台融合
     @State private var isDoodling = false
     @State private var activeDrawing = PKDrawing()
     @State private var doodleRevision = 0
     @State private var doodleUndoTrigger = 0
     @State private var canUndoDoodle = false
     @State private var activePhotoFilenames: [String] = []
-    @State private var stageMode: StageMode = .doodle
     @State private var pickedPhotoItems: [PhotosPickerItem] = []
     @State private var photoImportTask: Task<Void, Never>?
 
@@ -77,6 +73,22 @@ struct TodayScreen: View {
 
     // 底部近 30 天横向手绘日历条数据
     @State private var recentStrip: [CalendarStripDay] = []
+
+    /// 上半屏手帐创作舞台高度（宽敞舒展，留出照片快滑散落与磁吸扣合的物理空间）
+    private let stageHeight: CGFloat = 282
+
+    /// 舒缓全局动效节奏
+    private var slowPanelSpring: Animation {
+        .spring(response: 0.62, dampingFraction: 0.84)
+    }
+
+    private var dateSwitchAnimation: Animation {
+        .easeInOut(duration: 0.58)
+    }
+
+    private var surfaceSwitchAnimation: Animation {
+        .easeInOut(duration: 0.55)
+    }
 
     private var palette: SurfacePalette {
         SurfacePalette(surface: preferences.surface, colorScheme: colorScheme)
@@ -134,6 +146,16 @@ struct TodayScreen: View {
         ZStack {
             PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
 
+            // 纸面之上、内容之下：细小石头粒温柔飘落层次
+            FallingPebblesView(
+                color: palette.ink,
+                accentColor: palette.seal,
+                burstTrigger: pebbleBurst,
+                ambientEnabled: true
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
                     topChromeBar
@@ -151,7 +173,7 @@ struct TodayScreen: View {
                         errorBanner(errorText)
                     }
 
-                    // 上半屏：无边框每日手帐自由创作舞台（直画涂鸦 + 堆积照片）
+                    // 上半屏：涂鸦 + 物理照片统一开放手帐画布
                     creativeStage
 
                     // 中部：纯净手写每日一句 + 极简落款「小石记 M.d」+ 无框手写随感
@@ -159,7 +181,7 @@ struct TodayScreen: View {
                 }
                 .padding(.horizontal, Metrics.pagePadding)
                 .padding(.top, 6)
-                .padding(.bottom, 24)
+                .padding(.bottom, 26)
             }
             .scrollDisabled(isDoodling)
             .scrollDismissesKeyboard(.interactively)
@@ -182,7 +204,7 @@ struct TodayScreen: View {
             }
         }
         .animation(
-            reduceMotion ? .none : .easeInOut(duration: 0.28),
+            reduceMotion ? .none : surfaceSwitchAnimation,
             value: preferences.surface
         )
         .toolbar {
@@ -270,14 +292,16 @@ struct TodayScreen: View {
         }
     }
 
-    // MARK: - 1. 极简手绘顶栏（对标 Grug 实机截图）
+    // MARK: - 1. 极简手绘顶栏（直觉顺手 + 慢节奏微动效）
 
     private var topChromeBar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button {
-                if isViewingToday {
-                    openCalendarSheet()
-                } else {
+                pebbleBurst += 1
+                if preferences.hapticsEnabled {
+                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                }
+                if !isViewingToday {
                     selectJournalDate(Date())
                 }
             } label: {
@@ -289,6 +313,7 @@ struct TodayScreen: View {
                     GrugLottieView(
                         .buddyIdle,
                         loopMode: .loop,
+                        speed: 0.62,
                         tintColor: palette.ink
                     )
                     .frame(width: 28, height: 28)
@@ -297,7 +322,7 @@ struct TodayScreen: View {
                     if !isViewingToday {
                         Text("回今天")
                             .font(GrugFont.micro)
-                            .foregroundStyle(palette.soft.opacity(0.84))
+                            .foregroundStyle(palette.soft.opacity(0.86))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(
@@ -311,9 +336,9 @@ struct TodayScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.grugPress)
-            .accessibilityLabel(isViewingToday ? "小石记，轻点打开月历与设置" : "小石记，轻点回到今天")
+            .accessibilityLabel(isViewingToday ? "小石记，轻点洒下几粒小石子" : "小石记，轻点回到今天")
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
             HStack(spacing: 0) {
                 if isDoodling {
@@ -325,7 +350,7 @@ struct TodayScreen: View {
                     } label: {
                         GrugIcon(.undo, size: 19, lineWidth: 1.85)
                             .foregroundStyle(canUndoDoodle ? palette.ink : palette.soft.opacity(0.32))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 42, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.grugPress)
@@ -337,20 +362,31 @@ struct TodayScreen: View {
                     } label: {
                         GrugIcon(.check, size: 19, lineWidth: 2.0)
                             .foregroundStyle(palette.seal)
-                            .frame(width: 44, height: 44)
+                            .frame(width: 42, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.grugPress)
                     .accessibilityLabel("画好了，退出涂鸦")
                 } else {
+                    Button {
+                        enterDoodling()
+                    } label: {
+                        GrugIcon(.pen, size: 18, lineWidth: 1.7)
+                            .foregroundStyle(palette.ink.opacity(0.86))
+                            .frame(width: 42, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel("在这一天纸面上随手涂鸦")
+
                     PhotosPicker(
                         selection: $pickedPhotoItems,
                         maxSelectionCount: 6,
                         matching: .images
                     ) {
-                        GrugIcon(.photo, size: 19, lineWidth: 1.7)
+                        GrugIcon(.photo, size: 18, lineWidth: 1.7)
                             .foregroundStyle(palette.ink.opacity(0.86))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 42, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.grugPress)
@@ -359,9 +395,9 @@ struct TodayScreen: View {
                     Button {
                         openCalendarSheet()
                     } label: {
-                        GrugIcon(.calendar, size: 19, lineWidth: 1.7)
+                        GrugIcon(.calendar, size: 18, lineWidth: 1.7)
                             .foregroundStyle(palette.ink.opacity(0.86))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 42, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.grugPress)
@@ -373,7 +409,7 @@ struct TodayScreen: View {
                     if reduceMotion {
                         showPalettePicker.toggle()
                     } else {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.76)) {
+                        withAnimation(slowPanelSpring) {
                             showPalettePicker.toggle()
                         }
                     }
@@ -390,7 +426,7 @@ struct TodayScreen: View {
                             .frame(width: 22, height: 22)
                             .rotationEffect(.degrees(showPalettePicker && !reduceMotion ? 18 : 0))
                     }
-                    .frame(width: 44, height: 44)
+                    .frame(width: 42, height: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
@@ -464,7 +500,7 @@ struct TodayScreen: View {
         if reduceMotion {
             preferences.surface = surface
         } else {
-            withAnimation(.easeInOut(duration: 0.28)) {
+            withAnimation(surfaceSwitchAnimation) {
                 preferences.surface = surface
             }
         }
@@ -497,27 +533,77 @@ struct TodayScreen: View {
         )
     }
 
-    // MARK: - 2. 上半屏每日手帐自由创作舞台（直画涂鸦 + 堆积照片）
+    // MARK: - 2. 上半屏开放统一创作舞台（涂鸦 + 物理照片同台融合）
 
     private var creativeStage: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if isDoodling {
-                activeDoodleEditor
-            } else if hasPhotos && hasDoodle {
-                dualMediaStage
-            } else if hasPhotos {
-                photosOnlyStage
-            } else if hasDoodle {
-                doodleOnlyStage
-            } else {
+        ZStack(alignment: .top) {
+            // 空状态：安静通透纸面 + 慢速手绘引导
+            if !isDoodling && !hasDoodle && !hasPhotos {
                 emptyCreativeStage
+                    .transition(.opacity)
+                    .zIndex(0)
+            }
+
+            // 底层涂鸦与空白纸面点按开画层（浏览/整理态呈现单色笔迹，照片清晰浮于其上）
+            if !isDoodling && (hasDoodle || hasPhotos) {
+                doodleBackdropLayer
+                    .transition(.opacity)
+                    .zIndex(0)
+            }
+
+            // 同台物理照片层：有照片时始终保持挂载，固定 stageHeight 避免工具条展开时照片坐标跳动
+            if hasPhotos {
+                PhotoStackView(
+                    dayNumber: activeDayNumber,
+                    filenames: activePhotoFilenames,
+                    palette: palette,
+                    isInteractive: !isDoodling,
+                    onAddPhotos: { addPhotoDataList($0) },
+                    onRemovePhoto: { removePhoto(filename: $0) },
+                    onCycleOrder: { reorderPhotos($0) },
+                    onPhysicsEvent: { pebbleBurst += 1 }
+                )
+                .frame(maxWidth: .infinity, height: stageHeight)
+                .allowsHitTesting(!isDoodling)
+                .zIndex(1)
+            }
+
+            // 涂鸦态无边框纯纸面直画层：照片保持原位可见不遮挡手势，可直接围绕或跨画面自由涂画
+            if isDoodling {
+                DoodlePad(
+                    initialDrawing: activeDrawing,
+                    revision: doodleRevision,
+                    style: .inlineGrug,
+                    canvasHeight: stageHeight,
+                    isEditable: true,
+                    showsToolsByDefault: false,
+                    undoTrigger: doodleUndoTrigger,
+                    ensureRecord: { ensureActiveRecord() },
+                    onSave: { record, newDrawing in
+                        activeDrawing = newDrawing
+                        let repo = WisdomRepository(context: modelContext, daily: daily)
+                        repo.setDoodle(newDrawing, on: record)
+                        repo.syncCalendarIndex()
+                        if record.dayNumber == todayDayNumber {
+                            WidgetDoodleCache.sync(drawing: newDrawing, dayNumber: record.dayNumber)
+                        }
+                        reloadHistoryStrip()
+                    },
+                    onUndoStateChange: { canUndo in
+                        canUndoDoodle = canUndo
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(2)
             }
         }
+        .frame(maxWidth: .infinity, minHeight: stageHeight, alignment: .top)
         .overlay(alignment: .center) {
             if showStageSparkle {
                 GrugLottieView(
                     .sparkle,
                     loopMode: .playOnce,
+                    speed: 0.80,
                     tintColor: palette.seal,
                     playTrigger: stageSparkleTrigger
                 )
@@ -527,196 +613,46 @@ struct TodayScreen: View {
         }
     }
 
-    private var activeDoodleEditor: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if hasPhotos {
-                HStack {
-                    Button {
-                        finishDoodling(switchToPhotos: true)
-                    } label: {
-                        HStack(spacing: 5) {
-                            GrugIcon(.photo, size: 13, lineWidth: 1.55)
-                            Text("看照片 (\(activePhotoFilenames.count))")
-                                .font(GrugFont.micro.monospacedDigit())
-                        }
-                        .foregroundStyle(palette.soft)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(
-                            SketchFrame(wobble: 1.1, seed: 4.2)
-                                .stroke(palette.ink.opacity(0.22), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-                        )
-                        .frame(minHeight: 36)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.grugPress)
-                    .accessibilityLabel("退出涂鸦，查看照片堆")
-                    Spacer()
-                }
-            }
-
-            DoodlePad(
-                initialDrawing: activeDrawing,
-                revision: doodleRevision,
-                style: .inlineGrug,
-                canvasHeight: 236,
-                isEditable: true,
-                showsToolsByDefault: false,
-                undoTrigger: doodleUndoTrigger,
-                ensureRecord: { ensureActiveRecord() },
-                onSave: { record, newDrawing in
-                    activeDrawing = newDrawing
-                    let repo = WisdomRepository(context: modelContext, daily: daily)
-                    repo.setDoodle(newDrawing, on: record)
-                    repo.syncCalendarIndex()
-                    if record.dayNumber == todayDayNumber {
-                        WidgetDoodleCache.sync(drawing: newDrawing, dayNumber: record.dayNumber)
-                    }
-                    reloadHistoryStrip()
-                },
-                onUndoStateChange: { canUndo in
-                    canUndoDoodle = canUndo
-                }
-            )
-        }
-    }
-
-    private var dualMediaStage: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 14) {
-                stageModeButton(title: "照片 \(activePhotoFilenames.count)", icon: .photo, mode: .photos)
-                stageModeButton(title: "涂鸦", icon: .pen, mode: .doodle)
-                Spacer()
-                if stageMode == .doodle {
-                    Button {
-                        enterDoodling()
-                    } label: {
-                        Text("继续画")
-                            .font(GrugFont.micro)
-                            .foregroundStyle(palette.soft)
-                            .frame(minWidth: 44, minHeight: 36, alignment: .trailing)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.grugPress)
-                }
-            }
-
-            if stageMode == .photos {
-                PhotoStackView(
-                    dayNumber: activeDayNumber,
-                    filenames: activePhotoFilenames,
-                    palette: palette,
-                    onAddPhotos: { addPhotoDataList($0) },
-                    onRemovePhoto: { removePhoto(filename: $0) },
-                    onCycleOrder: { reorderPhotos($0) }
-                )
-                .frame(maxWidth: .infinity)
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
-            } else {
-                doodleOnlyStage
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
-            }
-        }
-    }
-
-    private func stageModeButton(title: String, icon: GrugIconKind, mode: StageMode) -> some View {
-        let selected = stageMode == mode
-        return Button {
-            if reduceMotion {
-                stageMode = mode
-            } else {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
-                    stageMode = mode
-                }
-            }
-            if preferences.hapticsEnabled {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            }
-        } label: {
-            VStack(spacing: 3) {
-                HStack(spacing: 5) {
-                    GrugIcon(icon, size: 13, lineWidth: selected ? 1.8 : 1.4)
-                    Text(title)
-                        .font(GrugFont.label.monospacedDigit())
-                }
-                .foregroundStyle(selected ? palette.ink : palette.soft.opacity(0.68))
-
-                SketchUnderline(seed: mode == .photos ? 1.4 : 3.2)
-                    .stroke(
-                        selected ? palette.ink.opacity(0.75) : Color.clear,
-                        style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
-                    )
-                    .frame(height: 4)
-            }
-            .frame(minHeight: 36)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.grugPress)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var photosOnlyStage: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            PhotoStackView(
-                dayNumber: activeDayNumber,
-                filenames: activePhotoFilenames,
-                palette: palette,
-                onAddPhotos: { addPhotoDataList($0) },
-                onRemovePhoto: { removePhoto(filename: $0) },
-                onCycleOrder: { reorderPhotos($0) }
-            )
-            .frame(maxWidth: .infinity)
-
-            Button {
-                enterDoodling()
-            } label: {
-                HStack(spacing: 5) {
-                    GrugIcon(.pen, size: 13, lineWidth: 1.55)
-                    Text("再画两笔")
-                        .font(GrugFont.micro)
-                }
-                .foregroundStyle(palette.soft.opacity(0.76))
-                .padding(.horizontal, 6)
-                .frame(minHeight: 36)
+    private var doodleBackdropLayer: some View {
+        ZStack {
+            Color.clear
                 .contentShape(Rectangle())
-            }
-            .buttonStyle(.grugPress)
-            .accessibilityLabel("在这一天上随手涂鸦")
-        }
-    }
+                .onTapGesture {
+                    enterDoodling()
+                }
 
-    private var doodleOnlyStage: some View {
-        Button {
-            enterDoodling()
-        } label: {
-            DoodlePreview(drawing: activeDrawing, tintColor: palette.ink, padding: 8)
-                .frame(maxWidth: .infinity)
-                .frame(height: 218)
-                .contentShape(Rectangle())
+            if hasDoodle {
+                DoodlePreview(drawing: activeDrawing, tintColor: palette.ink, padding: 8)
+                    .allowsHitTesting(false)
+            }
         }
-        .buttonStyle(.grugPress)
-        .accessibilityLabel("手帐涂鸦画作，轻点继续画")
+        .frame(maxWidth: .infinity)
+        .frame(height: stageHeight)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(hasDoodle ? "手帐涂鸦画作，轻点继续画" : "手帐空白纸面，轻点开始涂鸦")
     }
 
     private var emptyCreativeStage: some View {
         Button {
             enterDoodling()
         } label: {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 GrugLottieView(
                     .drawHint,
                     loopMode: .loop,
+                    speed: 0.72,
                     tintColor: palette.soft.opacity(0.74)
                 )
                 .frame(width: 66, height: 66)
                 .allowsHitTesting(false)
 
-                Text("点这里画两笔，或右上角贴照片")
+                Text("点纸面画两笔，或右上角贴照片")
                     .grugText(.caption)
                     .foregroundStyle(palette.soft.opacity(0.76))
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 196)
+            .frame(height: stageHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.grugPress)
@@ -726,32 +662,24 @@ struct TodayScreen: View {
     private func enterDoodling() {
         if isEditingNote { commitNote() }
         canUndoDoodle = false
-        stageMode = .doodle
         if reduceMotion {
             isDoodling = true
         } else {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
+            withAnimation(slowPanelSpring) {
                 isDoodling = true
             }
         }
+        if preferences.hapticsEnabled {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
     }
 
-    private func finishDoodling(switchToPhotos: Bool = false) {
+    private func finishDoodling() {
         if reduceMotion {
             isDoodling = false
-            if switchToPhotos && hasPhotos {
-                stageMode = .photos
-            } else if hasDoodle {
-                stageMode = .doodle
-            }
         } else {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.80)) {
+            withAnimation(slowPanelSpring) {
                 isDoodling = false
-                if switchToPhotos && hasPhotos {
-                    stageMode = .photos
-                } else if hasDoodle {
-                    stageMode = .doodle
-                }
             }
         }
 
@@ -762,7 +690,8 @@ struct TodayScreen: View {
         repo.syncCalendarIndex()
         reloadHistoryStrip()
 
-        if hasDoodle && !switchToPhotos {
+        if hasDoodle {
+            pebbleBurst += 1
             triggerStageSparkle()
             if preferences.hapticsEnabled {
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred()
@@ -774,6 +703,14 @@ struct TodayScreen: View {
 
     private var wisdomAndNoteBlock: some View {
         VStack(alignment: .leading, spacing: 14) {
+            SketchUnderline(seed: 6.4)
+                .stroke(
+                    palette.ink.opacity(0.14),
+                    style: StrokeStyle(lineWidth: 1.15, lineCap: .round)
+                )
+                .frame(width: 72, height: 3)
+                .padding(.bottom, 2)
+
             Text(activeWisdom.text)
                 .font(GrugFont.statementFont(for: activeWisdom.text))
                 .lineSpacing(GrugFont.lineSpacing(for: statementRole))
@@ -790,8 +727,8 @@ struct TodayScreen: View {
                     reduceMotion
                         ? .opacity
                         : .asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: 8)),
-                            removal: .opacity.combined(with: .offset(y: -6))
+                            insertion: .opacity.combined(with: .offset(y: 6)),
+                            removal: .opacity.combined(with: .offset(y: -5))
                         )
                 )
                 .contextMenu {
@@ -839,10 +776,11 @@ struct TodayScreen: View {
                 .accessibilityLabel("停止朗读当前语录")
             }
 
-            // 精准还原截图的 `grug 12.27` 极简手写落款（无分类标签、无多余角标）
+            // 极简纯手写落款「小石记 M.d」（无系统等宽数字、无分类标签、极微妙手写倾角）
             Text("小石记 \(Self.dotDate(selectedDate))")
-                .font(GrugFont.caption.monospacedDigit())
-                .foregroundStyle(palette.soft.opacity(0.86))
+                .font(GrugFont.caption)
+                .foregroundStyle(palette.soft.opacity(0.88))
+                .rotationEffect(.degrees(Self.dateTiltDegrees(forDayNumber: activeDayNumber) * 0.7))
                 .id("sig-\(activeDayNumber)")
                 .transition(.opacity)
 
@@ -902,7 +840,7 @@ struct TodayScreen: View {
         if reduceMotion {
             isEditingNote = true
         } else {
-            withAnimation(.easeInOut(duration: 0.16)) { isEditingNote = true }
+            withAnimation(.easeInOut(duration: 0.34)) { isEditingNote = true }
         }
         noteFocused = true
     }
@@ -922,12 +860,12 @@ struct TodayScreen: View {
         if reduceMotion {
             isEditingNote = false
         } else {
-            withAnimation(.easeInOut(duration: 0.16)) { isEditingNote = false }
+            withAnimation(.easeInOut(duration: 0.34)) { isEditingNote = false }
         }
         noteFocused = false
     }
 
-    // MARK: - 4. 底部 Menu Bar = Grug 横向手绘日历条（100% 复刻截图）
+    // MARK: - 4. 底部 Menu Bar = Grug 横向手绘日历条（每日随机手绘小图标 + 纯手写日期数字）
 
     private var bottomCalendarBar: some View {
         ScrollViewReader { proxy in
@@ -958,10 +896,11 @@ struct TodayScreen: View {
                             .id(item.dayNumber)
                     }
 
-                    // 最右侧明日等待槽（复刻截图 4 行叠字）
+                    // 最右侧明日等待槽（慢速日出 + 四行叠字）
                     tomorrowWaitingSlot
                         .id("tomorrow-slot")
                 }
+                .animation(reduceMotion ? .none : slowPanelSpring, value: activeDayNumber)
                 .padding(.horizontal, Metrics.pagePadding)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
@@ -973,7 +912,7 @@ struct TodayScreen: View {
                 if reduceMotion {
                     proxy.scrollTo(newDay, anchor: .center)
                 } else {
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
+                    withAnimation(slowPanelSpring) {
                         proxy.scrollTo(newDay, anchor: .center)
                     }
                 }
@@ -1035,35 +974,37 @@ struct TodayScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.grugPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .scale(scale: 0.90).combined(with: .opacity))
             .accessibilityLabel("\(DateLabels.day(item.date))，当前选中，轻点做成分享卡片")
             .accessibilityAddTraits(.isSelected)
         } else {
-            // 历史日期项：手绘小篝火 + 内容实心小墨点 + 手写 M.d 日期
+            // 历史日期项：每日随机不重样手绘小图标 + 内容实心小墨点 + 微倾纯手写 M.d 日期
             Button {
                 selectJournalDate(item.date)
             } label: {
                 VStack(spacing: 6) {
                     ZStack(alignment: .topTrailing) {
-                        GrugIcon(.campfire, size: 24, lineWidth: 1.65)
+                        GrugDailyDoodleIcon(dayNumber: item.dayNumber, size: 20, lineWidth: 1.65)
                             .foregroundStyle(
-                                palette.ink.opacity(item.hasAnyContent ? 0.90 : 0.56)
+                                palette.ink.opacity(item.hasAnyContent ? 0.92 : 0.60)
                             )
+                            .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: item.dayNumber)))
 
                         if item.hasAnyContent {
                             Circle()
                                 .fill(item.hasPhotos ? palette.seal : palette.ink)
                                 .frame(width: 5.5, height: 5.5)
-                                .offset(x: 4, y: -1)
+                                .offset(x: 5, y: -2)
                         }
                     }
                     .frame(width: 38, height: 38)
 
                     Text(Self.dotDate(item.date))
-                        .font(GrugFont.micro.monospacedDigit())
+                        .font(GrugFont.micro)
                         .foregroundStyle(
-                            palette.ink.opacity(item.hasAnyContent ? 0.86 : 0.62)
+                            palette.ink.opacity(item.hasAnyContent ? 0.88 : 0.64)
                         )
+                        .rotationEffect(.degrees(Self.dateTiltDegrees(forDayNumber: item.dayNumber)))
                 }
                 .frame(minWidth: 44, minHeight: 74)
                 .contentShape(Rectangle())
@@ -1084,6 +1025,7 @@ struct TodayScreen: View {
                 GrugLottieView(
                     .sunrise,
                     loopMode: .loop,
+                    speed: 0.68,
                     tintColor: palette.soft.opacity(0.65)
                 )
                 .frame(width: 24, height: 14)
@@ -1147,7 +1089,7 @@ struct TodayScreen: View {
         if reduceMotion {
             preferences.hasFinishedFirstRun = false
         } else {
-            withAnimation(.easeInOut(duration: 0.30)) {
+            withAnimation(.easeInOut(duration: 0.52)) {
                 preferences.hasFinishedFirstRun = false
             }
         }
@@ -1166,18 +1108,18 @@ struct TodayScreen: View {
         if reduceMotion {
             toast = next
         } else {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+            withAnimation(slowPanelSpring) {
                 toast = next
             }
         }
         toastTask?.cancel()
         toastTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.2))
+            try? await Task.sleep(for: .seconds(2.4))
             guard !Task.isCancelled else { return }
             if reduceMotion {
                 toast = nil
             } else {
-                withAnimation(.easeOut(duration: 0.22)) {
+                withAnimation(.easeOut(duration: 0.38)) {
                     toast = nil
                 }
             }
@@ -1189,7 +1131,7 @@ struct TodayScreen: View {
         showStageSparkle = true
         stageSparkleTask?.cancel()
         stageSparkleTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(980))
+            try? await Task.sleep(for: .milliseconds(1250))
             guard !Task.isCancelled else { return }
             showStageSparkle = false
         }
@@ -1233,17 +1175,17 @@ struct TodayScreen: View {
         let apply = {
             isDoodling = false
             activePhotoFilenames = updatedFilenames
-            stageMode = .photos
         }
         if reduceMotion {
             apply()
         } else {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+            withAnimation(slowPanelSpring) {
                 apply()
             }
         }
 
         reloadHistoryStrip()
+        pebbleBurst += 1
         triggerStageSparkle()
         if preferences.hapticsEnabled {
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
@@ -1259,14 +1201,11 @@ struct TodayScreen: View {
             let updated = record.photoFilenames
             let apply = {
                 activePhotoFilenames = updated
-                if updated.isEmpty && hasDoodle {
-                    stageMode = .doodle
-                }
             }
             if reduceMotion {
                 apply()
             } else {
-                withAnimation(.easeInOut(duration: 0.20)) { apply() }
+                withAnimation(.easeInOut(duration: 0.42)) { apply() }
             }
         }
         reloadHistoryStrip()
@@ -1326,6 +1265,7 @@ struct TodayScreen: View {
         // 不允许选未来日期
         let clamped = normalized > todayStart ? todayStart : normalized
         let targetDayNumber = daily.dayNumber(of: clamped)
+        let didChangeDay = targetDayNumber != activeDayNumber
 
         if isEditingNote { commitNote() }
         if speaker.isSpeaking { speaker.stop() }
@@ -1347,7 +1287,6 @@ struct TodayScreen: View {
         let nextDrawing = fetchedRecord?.drawing ?? PKDrawing()
         let nextPhotos = fetchedRecord?.photoFilenames ?? []
         let nextNote = fetchedRecord?.noteText ?? ""
-        let nextStageMode: StageMode = !nextPhotos.isEmpty ? .photos : .doodle
 
         let update = {
             selectedDate = clamped
@@ -1356,16 +1295,19 @@ struct TodayScreen: View {
             doodleRevision &+= 1
             activePhotoFilenames = nextPhotos
             noteDraft = nextNote
-            stageMode = nextStageMode
             errorText = nil
         }
 
         if !animated || reduceMotion {
             update()
         } else {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+            withAnimation(dateSwitchAnimation) {
                 update()
             }
+        }
+
+        if animated && didChangeDay {
+            pebbleBurst += 1
         }
 
         if preferences.hapticsEnabled && animated {
@@ -1431,6 +1373,11 @@ struct TodayScreen: View {
         let month = parts.month ?? 1
         let day = parts.day ?? 1
         return "\(month).\(day)"
+    }
+
+    /// 给手写日期数字赋予极微妙的自然纸面倾角（-1.8° ... +1.8°），强化手绘质感。
+    private static func dateTiltDegrees(forDayNumber dayNumber: Int) -> Double {
+        sin(Double(dayNumber) * 1.913 + 0.47) * 1.8
     }
 }
 

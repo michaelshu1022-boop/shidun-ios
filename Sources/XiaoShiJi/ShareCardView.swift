@@ -300,42 +300,49 @@ public struct ShareCardView: View {
         .frame(width: Self.baseWidth, height: Self.baseHeight)
     }
 
-    // MARK: 顶部：干净的手写日期（彻底无分类标签）
+    // MARK: 顶部：干净的手写日期（彻底无分类标签，纯手绘数字）
 
     private var topRow: some View {
         HStack(alignment: .center, spacing: 8) {
             if !content.dateLine.isEmpty {
                 Text(content.dateLine)
                     .font(GrugFont.fixed(size: 12.5))
-                    .tracking(0.2)
+                    .tracking(0.25)
                     .foregroundStyle(theme.soft)
                     .lineLimit(1)
+                    .rotationEffect(.degrees(-0.6))
             }
             Spacer(minLength: 0)
         }
     }
 
-    // MARK: 上半手帐视觉区（拍立得照片 + 涂鸦拼贴）
+    // MARK: 上半手帐视觉区（拍立得照片 + 涂鸦同台拼贴）
 
     @ViewBuilder
     private var upperJournalStage: some View {
         if let photo = content.photoImage, hasPhoto, hasDoodle {
-            // 照片 + 涂鸦并存：左侧微倾手绘拍立得与胶带，右侧错落呈现单色手绘涂鸦
-            HStack(alignment: .center, spacing: 10) {
+            // 照片 + 涂鸦同台拼贴：左侧微倾手绘拍立得与胶带，右侧与空白纸面舒展呈现单色手绘笔迹，
+            // 笔迹与相纸白边轻微交叠，呼应主页开放手帐画布质感
+            ZStack(alignment: .leading) {
                 polaroidSticker(
                     image: photo,
                     photoWidth: 112,
-                    photoHeight: hasNote ? 86 : 102,
-                    tiltDegrees: -3.2,
+                    photoHeight: hasNote ? 86 : 104,
+                    tiltDegrees: -3.8,
                     showsPeekBack: content.photoCount > 1
                 )
+                .offset(x: 2, y: 2)
 
-                DoodleMark(drawing: content.drawing, color: theme.ink)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: hasNote ? 108 : 128)
-                    .rotationEffect(.degrees(1.6))
+                HStack(spacing: 0) {
+                    Spacer(minLength: 106)
+                    DoodleMark(drawing: content.drawing, color: theme.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: hasNote ? 116 : 138)
+                        .rotationEffect(.degrees(1.5))
+                }
             }
             .frame(maxWidth: .infinity)
+            .frame(minHeight: hasNote ? 118 : 140)
             .padding(.vertical, 2)
         } else if let photo = content.photoImage, hasPhoto {
             // 仅照片：居中微倾拍立得 + 胶带（多张时隐约露出底层叠影）
@@ -552,9 +559,10 @@ public struct ShareCardView: View {
                 .frame(width: 24, height: 24)
 
                 Text(footerSignature)
-                    .font(GrugFont.fixed(size: 14.5).monospacedDigit())
-                    .tracking(0.3)
+                    .font(GrugFont.fixed(size: 14.5))
+                    .tracking(0.35)
                     .foregroundStyle(theme.ink)
+                    .rotationEffect(.degrees(0.5))
             }
 
             Spacer(minLength: 0)

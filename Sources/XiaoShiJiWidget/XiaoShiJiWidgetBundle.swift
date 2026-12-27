@@ -10,6 +10,10 @@ import SwiftUI
 
 @main
 struct XiaoShiJiWidgetBundle: WidgetBundle {
+    init() {
+        GrugFont.registerIfNeeded()
+    }
+
     var body: some Widget {
         XiaoShiJiWidget()
         XiaoShiJiCalendarWidget()

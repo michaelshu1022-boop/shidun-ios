@@ -18,6 +18,7 @@ struct XiaoShiJiApp: App {
     private let isUsingInMemoryFallback: Bool
 
     init() {
+        GrugFont.registerIfNeeded()
         _preferences = State(initialValue: MainActor.assumeIsolated {
             PreferencesStore()
         })

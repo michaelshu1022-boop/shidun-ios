@@ -46,6 +46,7 @@ struct CalendarEntry: TimelineEntry, Sendable {
     let year: Int
     let month: Int
     let dayOfMonth: Int
+    let todayDayNumber: Int
     let surface: PaperSurface
     /// 按周一到周日对齐后的完整网格（长度必为 7 的整数倍，4~6 行）。
     let cells: [CalendarDayCell]
@@ -186,6 +187,7 @@ struct CalendarProvider: AppIntentTimelineProvider {
             year: year,
             month: month,
             dayOfMonth: currentDay,
+            todayDayNumber: todayDayNumber,
             surface: surface,
             cells: cells,
             recordedDaysCount: recordedDays
@@ -379,20 +381,25 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
             PaperGrain(color: palette.grain, density: 34)
 
             VStack(alignment: .leading, spacing: 5) {
-                // 顶部：手写 `12月` + 本月记录天数 `8 天`
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                // 顶部：手写 `12月` + 今日随机小图标 + 本月记录天数 `8 天`
+                HStack(alignment: .center, spacing: 4) {
                     Text("\(entry.month)月")
                         .font(GrugFont.fixed(size: 16))
                         .foregroundStyle(palette.ink)
-                        .monospacedDigit()
+                        .shadow(color: palette.ink.opacity(0.15), radius: 0, x: 0.25, y: 0.2)
+                        .rotationEffect(.degrees(-0.6))
                         .lineLimit(1)
+
+                    GrugDailyDoodleIcon(dayNumber: entry.todayDayNumber, size: 13, lineWidth: 1.25)
+                        .foregroundStyle(palette.seal.opacity(0.88))
+                        .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.todayDayNumber)))
+                        .accessibilityHidden(true)
 
                     Spacer(minLength: 0)
 
                     Text("\(entry.recordedDaysCount) 天")
                         .font(GrugFont.fixed(size: 11))
                         .foregroundStyle(palette.soft)
-                        .monospacedDigit()
                         .lineLimit(1)
                 }
 
@@ -499,7 +506,7 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
                 let rightWidth = usableWidth * 0.36
 
                 HStack(spacing: 0) {
-                    // 左侧 64%：手绘月历网格（表头 + 数字 + 有记录墨圈与微点）
+                    // 左侧 64%：手绘月历网格（表头 + 手绘倾斜数字 + 有记录墨圈与微点）
                     VStack(spacing: 3) {
                         HStack(spacing: 0) {
                             ForEach(Self.weekdays, id: \.self) { label in
@@ -543,32 +550,48 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
                         .padding(.vertical, 4)
                         .accessibilityHidden(true)
 
-                    // 右侧 36%：手写月份大字 + 手绘叠石 + 本月记录天数 + 极简图例
+                    // 右侧 36%：手写月份大字 + 今日手绘小图章与叠石 + 本月记录天数 + 极简图例
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text("\(entry.month)月")
                                 .font(GrugFont.fixed(size: 22))
                                 .foregroundStyle(palette.ink)
-                                .monospacedDigit()
+                                .shadow(color: palette.ink.opacity(0.16), radius: 0, x: 0.3, y: 0.25)
+                                .rotationEffect(.degrees(-0.6))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
 
                             Text("\(entry.year)")
                                 .font(GrugFont.fixed(size: 10))
                                 .foregroundStyle(palette.soft.opacity(0.85))
-                                .monospacedDigit()
                                 .lineLimit(1)
                         }
 
                         Spacer(minLength: 0)
 
-                        HStack {
+                        HStack(alignment: .center, spacing: 6) {
                             Spacer(minLength: 0)
+
                             WidgetStone(
                                 lineColor: palette.ink,
                                 bodyColor: palette.ink.opacity(0.09),
-                                size: 38
+                                size: 32
                             )
+
+                            ZStack {
+                                SketchInkRing(seed: CGFloat(entry.dayOfMonth) * 0.71)
+                                    .stroke(
+                                        palette.seal.opacity(0.52),
+                                        style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
+                                    )
+                                    .frame(width: 30, height: 30)
+
+                                GrugDailyDoodleIcon(dayNumber: entry.todayDayNumber, size: 18, lineWidth: 1.45)
+                                    .foregroundStyle(palette.seal)
+                                    .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.todayDayNumber)))
+                            }
+                            .accessibilityHidden(true)
+
                             Spacer(minLength: 0)
                         }
 
@@ -577,7 +600,6 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
                         Text("已记 \(entry.recordedDaysCount) 天")
                             .font(GrugFont.fixed(size: 12))
                             .foregroundStyle(palette.ink.opacity(0.88))
-                            .monospacedDigit()
                             .lineLimit(1)
 
                         HStack(spacing: 4) {
@@ -612,38 +634,55 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
         if let day = cell.dayOfMonth {
             let seed = CGFloat(day) * 1.17 + CGFloat(entry.month) * 0.53
             let hasContent = cell.status.hasAnyContent
+            let dayNum = cell.dayNumber ?? (entry.todayDayNumber + day)
+            let digitColor = cell.isToday
+                ? palette.seal
+                : (cell.isFuture ? palette.soft.opacity(0.45) : palette.ink.opacity(hasContent ? 0.96 : 0.74))
+            let isEmphasized = cell.isToday || hasContent
 
             ZStack {
                 if cell.isToday {
-                    if hasContent {
-                        Circle()
-                            .fill(palette.seal.opacity(0.14))
-                            .frame(width: 19, height: 19)
-                    }
+                    Circle()
+                        .fill(palette.seal.opacity(hasContent ? 0.16 : 0.10))
+                        .frame(width: 19, height: 19)
+
                     SketchInkRing(seed: seed)
                         .stroke(
                             palette.seal,
-                            style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
+                            style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
                         )
-                        .frame(width: 21, height: 21)
+                        .frame(width: 21.5, height: 21.5)
+
+                    SketchInkRing(seed: seed + 2.9)
+                        .stroke(
+                            palette.seal.opacity(0.55),
+                            style: StrokeStyle(lineWidth: 0.9, lineCap: .round, lineJoin: .round)
+                        )
+                        .frame(width: 18, height: 18)
                 } else if hasContent {
+                    Circle()
+                        .fill(palette.ink.opacity(0.055))
+                        .frame(width: 18.5, height: 18.5)
+
                     SketchInkRing(seed: seed)
                         .stroke(
-                            palette.ink.opacity(0.72),
-                            style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
+                            palette.ink.opacity(0.76),
+                            style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
                         )
                         .frame(width: 20, height: 20)
                 }
 
                 VStack(spacing: 0) {
                     Text("\(day)")
-                        .font(GrugFont.fixed(size: 10.5))
-                        .monospacedDigit()
-                        .foregroundStyle(
-                            cell.isToday
-                                ? palette.seal
-                                : (cell.isFuture ? palette.soft.opacity(0.45) : palette.ink.opacity(hasContent ? 0.96 : 0.72))
+                        .font(GrugFont.fixed(size: isEmphasized ? 11 : 10.5))
+                        .foregroundStyle(digitColor)
+                        .shadow(
+                            color: cell.isFuture ? .clear : digitColor.opacity(isEmphasized ? 0.22 : 0.10),
+                            radius: 0,
+                            x: 0.25,
+                            y: 0.2
                         )
+                        .rotationEffect(.degrees(Self.handwrittenDigitTilt(for: dayNum)))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
 
@@ -669,29 +708,45 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
             PaperGrain(color: palette.grain, density: 64)
 
             VStack(alignment: .leading, spacing: 8) {
-                // 顶部：大字 `2026 · 12月` + 本月记录统计 + 迷你手绘叠石
+                // 顶部：大字 `2026 · 12月` + 本月记录统计 + 今日随机小图标印章 + 迷你手绘叠石
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(entry.year) · \(entry.month)月")
                             .font(GrugFont.fixed(size: 23))
                             .foregroundStyle(palette.ink)
-                            .monospacedDigit()
+                            .shadow(color: palette.ink.opacity(0.16), radius: 0, x: 0.3, y: 0.25)
+                            .rotationEffect(.degrees(-0.6))
                             .lineLimit(1)
 
                         Text("本月已留痕 \(entry.recordedDaysCount) 天")
                             .font(GrugFont.label)
                             .foregroundStyle(palette.soft)
-                            .monospacedDigit()
                             .lineLimit(1)
                     }
 
                     Spacer(minLength: 0)
 
-                    WidgetStone(
-                        lineColor: palette.ink,
-                        bodyColor: palette.ink.opacity(0.09),
-                        size: 42
-                    )
+                    HStack(alignment: .center, spacing: 8) {
+                        ZStack {
+                            SketchInkRing(seed: CGFloat(entry.dayOfMonth) * 0.83)
+                                .stroke(
+                                    palette.seal.opacity(0.55),
+                                    style: StrokeStyle(lineWidth: 1.25, lineCap: .round)
+                                )
+                                .frame(width: 36, height: 36)
+
+                            GrugDailyDoodleIcon(dayNumber: entry.todayDayNumber, size: 21, lineWidth: 1.55)
+                                .foregroundStyle(palette.seal)
+                                .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.todayDayNumber)))
+                        }
+                        .accessibilityHidden(true)
+
+                        WidgetStone(
+                            lineColor: palette.ink,
+                            bodyColor: palette.ink.opacity(0.09),
+                            size: 40
+                        )
+                    }
                 }
 
                 SketchUnderline(seed: 5.5)
@@ -736,13 +791,19 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                // 底部极简落款 + 记号图例
+                // 底部极简落款 + 今日手绘小图标 + 记号图例
                 HStack(alignment: .center, spacing: 10) {
-                    Text("小石记 · \(entry.dotDateLabel)")
-                        .font(GrugFont.micro)
-                        .foregroundStyle(palette.soft.opacity(0.88))
-                        .monospacedDigit()
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        GrugDailyDoodleIcon(dayNumber: entry.todayDayNumber, size: 12, lineWidth: 1.2)
+                            .foregroundStyle(palette.soft.opacity(0.88))
+                            .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.todayDayNumber)))
+                            .accessibilityHidden(true)
+
+                        Text("小石记 · \(entry.dotDateLabel)")
+                            .font(GrugFont.micro)
+                            .foregroundStyle(palette.soft.opacity(0.88))
+                            .lineLimit(1)
+                    }
 
                     Spacer(minLength: 0)
 
@@ -794,13 +855,18 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
             let hasWritingOrDoodle = cell.status.hasNote || cell.status.hasDoodle
             let hasPhoto = cell.status.photoCount > 0
             let hasAny = cell.status.hasAnyContent
+            let dayNum = cell.dayNumber ?? (entry.todayDayNumber + day)
+            let digitColor = cell.isToday
+                ? palette.seal
+                : (cell.isFuture ? palette.soft.opacity(0.42) : palette.ink.opacity(hasAny ? 0.96 : 0.74))
+            let isEmphasized = cell.isToday || hasAny
 
             VStack(spacing: 1) {
                 ZStack {
                     if cell.isToday {
                         // 今日：柔和底晕 + 双层手绘圈高亮
                         Circle()
-                            .fill(palette.seal.opacity(0.11))
+                            .fill(palette.seal.opacity(0.12))
                             .frame(width: 26, height: 26)
 
                         SketchInkRing(seed: seed)
@@ -817,23 +883,47 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
                             )
                             .frame(width: 23.5, height: 23.5)
                     } else if hasAny {
+                        Circle()
+                            .fill(palette.ink.opacity(0.055))
+                            .frame(width: 24, height: 24)
+
                         SketchInkRing(seed: seed)
                             .stroke(
-                                palette.ink.opacity(0.76),
-                                style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round)
+                                palette.ink.opacity(0.78),
+                                style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round)
                             )
                             .frame(width: 26, height: 26)
                     }
 
                     Text("\(day)")
-                        .font(GrugFont.fixed(size: 13))
-                        .monospacedDigit()
-                        .foregroundStyle(
-                            cell.isToday
-                                ? palette.seal
-                                : (cell.isFuture ? palette.soft.opacity(0.42) : palette.ink.opacity(hasAny ? 0.96 : 0.74))
+                        .font(GrugFont.fixed(size: isEmphasized ? 13.5 : 13))
+                        .foregroundStyle(digitColor)
+                        .shadow(
+                            color: cell.isFuture ? .clear : digitColor.opacity(isEmphasized ? 0.22 : 0.10),
+                            radius: 0,
+                            x: 0.3,
+                            y: 0.2
                         )
+                        .rotationEffect(.degrees(Self.handwrittenDigitTilt(for: dayNum)))
                         .lineLimit(1)
+
+                    if !cell.isFuture && (cell.isToday || hasAny) {
+                        ZStack {
+                            Circle()
+                                .fill(palette.background.opacity(0.94))
+                                .frame(width: 12, height: 12)
+
+                            GrugDailyDoodleIcon(
+                                dayNumber: dayNum,
+                                size: cell.isToday ? 10.5 : 9.8,
+                                lineWidth: cell.isToday ? 1.1 : 1.05
+                            )
+                            .foregroundStyle(cell.isToday ? palette.seal : palette.ink.opacity(0.84))
+                            .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: dayNum)))
+                        }
+                        .offset(x: 11.5, y: -9.5)
+                        .accessibilityHidden(true)
+                    }
                 }
                 .frame(height: 28)
 
@@ -855,6 +945,12 @@ struct XiaoShiJiCalendarWidgetEntryView: View {
         } else {
             Color.clear
         }
+    }
+
+    /// 极微小的确定性手绘数字倾角（-2.5° ... +2.5°），避免月历格内数字显得呆板。
+    private static func handwrittenDigitTilt(for dayNumber: Int) -> Double {
+        let base = GrugDailyDoodleKind.tiltDegrees(forDayNumber: dayNumber &+ 37)
+        return (base / 6.0) * 2.5
     }
 }
 

@@ -2,12 +2,13 @@
 //  GrugFont.swift
 //  小石记 · XiaoShiJi
 //
-//  手绘字体与语义排版体系（Yozai Medium SC / 悠哉字体 Medium 简体常用字全覆盖子集，SIL OFL 1.1）。
-//  细圆头等宽签字笔手写质感，贴合原版 Grug Hand 0.5mm 单线圆头风格与高瘦拉丁/数字骨架。
-//  只依赖 SwiftUI，主 App 与小组件共用，完整支持 Dynamic Type 与 Swift 5.9/6 严格并发。
+//  手绘字体与语义排版体系（GrugHandSC：小赖字体 Xiaolai-Regular 中文手写体 + Gaegu-Bold Grug 风格拉丁/数字融合子集，SIL OFL 1.1）。
+//  浓重圆头签字笔手写质感，中英数字 1:1 贴合 Grug 原版高瘦略歪的手绘笔触。
+//  只依赖 SwiftUI 与 CoreText（绝不引入 UIKit），主 App 与小组件共用，完整支持 Dynamic Type 与 Swift 5.9/6 严格并发。
 //  字体未注册或资源缺失时自动回退到圆体系统语义字阶，绝不崩溃。
 //
 
+import CoreText
 import SwiftUI
 
 // MARK: - 语义排版角色
@@ -34,7 +35,7 @@ public enum GrugTextRole: String, CaseIterable, Sendable {
     case label
     /// 极小落款、角标与次级注释（11pt）。
     case micro
-    /// 手绘状态栏实时时钟与电量数字（13pt，等宽数字）。
+    /// 手绘状态栏实时时钟与电量数字（13pt，固定尺寸手绘数字；不使用等宽数字修饰器防止回退系统字体）。
     case statusBar
     /// 桌面小号小组件语录（16pt）。
     case widgetSmall
@@ -143,48 +144,68 @@ public enum GrugFont {
     // MARK: 字体注册元数据
 
     /// 字体真实 PostScript Name（取自 TTF `name` 表 NameID 6，用于 `Font.custom`）。
-    public static let postScriptName: String = "Yozai-Medium-SC"
+    public static let postScriptName: String = "GrugHandSC-Regular"
 
     /// 字体家族名称（取自 TTF `name` 表 NameID 1）。
-    public static let familyName: String = "Yozai Medium SC"
+    public static let familyName: String = "GrugHandSC"
 
     /// 字体资源基名（不含扩展名）。
-    public static let fontResourceName: String = "Yozai-Medium-SC"
+    public static let fontResourceName: String = "GrugHandSC"
 
     /// 字体资源扩展名。
     public static let fontResourceExtension: String = "ttf"
 
     /// 字体完整文件名。
-    public static let fontFileName: String = "Yozai-Medium-SC.ttf"
+    public static let fontFileName: String = "GrugHandSC.ttf"
 
     /// 供主 App 与小组件 Info.plist `UIAppFonts` 注册使用的字体文件名列表。
     public static let registeredFontFileNames: [String] = [
-        "Yozai-Medium-SC.ttf"
+        "GrugHandSC.ttf"
     ]
 
     /// 语录切换紧凑字号的字数阈值（超过 22 字使用 `statementCompact`）。
     public static let statementCompactThreshold: Int = 22
 
-    /// 检查当前运行目标的 Bundle 中是否已打包手绘字体资源（兼容扁平拷贝与 `Fonts/` 目录引用）。
-    public static var isFontResourceBundled: Bool {
-        if Bundle.main.url(forResource: fontResourceName, withExtension: fontResourceExtension) != nil {
-            return true
+    /// 在 `Bundle.main` 中按 `""` / `"Fonts"` / `"Resources/Fonts"` 顺序查找手绘字体文件 URL。
+    private static var bundledFontURL: URL? {
+        if let url = Bundle.main.url(forResource: fontResourceName, withExtension: fontResourceExtension) {
+            return url
         }
-        if Bundle.main.url(
+        if let url = Bundle.main.url(
             forResource: fontResourceName,
             withExtension: fontResourceExtension,
             subdirectory: "Fonts"
-        ) != nil {
-            return true
+        ) {
+            return url
         }
-        if Bundle.main.url(
+        if let url = Bundle.main.url(
             forResource: fontResourceName,
             withExtension: fontResourceExtension,
             subdirectory: "Resources/Fonts"
-        ) != nil {
-            return true
+        ) {
+            return url
         }
-        return false
+        return nil
+    }
+
+    /// 通过 `static let`（底层 `dispatch_once`）保证进程内线程安全且仅执行一次 CoreText 注册。
+    private static let _registered: Bool = {
+        guard let url = bundledFontURL else {
+            return false
+        }
+        // Info.plist 若已通过 UIAppFonts 注册，再次调用会安全返回 false（已注册），幂等无副作用。
+        _ = CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        return true
+    }()
+
+    /// 确保手绘字体已在当前进程（主 App、Widget 扩展或 Xcode Preview）向 CoreText 注册（线程安全、幂等）。
+    public static func registerIfNeeded() {
+        _ = _registered
+    }
+
+    /// 检查当前运行目标的 Bundle 中是否已打包手绘字体资源（兼容扁平拷贝与 `Fonts/` 目录引用）。
+    public static var isFontResourceBundled: Bool {
+        bundledFontURL != nil
     }
 
     // MARK: 通用构造方法
@@ -194,6 +215,7 @@ public enum GrugFont {
         size: CGFloat,
         relativeTo textStyle: Font.TextStyle = .body
     ) -> Font {
+        registerIfNeeded()
         guard isFontResourceBundled else {
             return Font.system(textStyle, design: .rounded)
         }
@@ -202,17 +224,18 @@ public enum GrugFont {
 
     /// 构造固定尺寸的手绘字体（适用于状态栏、圆形锁屏小组件等严格受限区域）；缺失时安全回退。
     public static func fixed(size: CGFloat) -> Font {
+        registerIfNeeded()
         guard isFontResourceBundled else {
             return Font.system(size: size, weight: .regular, design: .rounded)
         }
         return Font.custom(postScriptName, fixedSize: size)
     }
 
-    /// 按语义角色构造字体。
+    /// 按语义角色构造字体（严禁对自定义字体叠加等宽数字修饰器，避免 SwiftUI 静默回退至 SF Pro）。
     public static func font(for role: GrugTextRole) -> Font {
         switch role {
         case .statusBar:
-            return fixed(size: role.pointSize).monospacedDigit()
+            return fixed(size: role.pointSize)
         default:
             return custom(size: role.pointSize, relativeTo: role.relativeTextStyle)
         }
@@ -275,7 +298,7 @@ public enum GrugFont {
     /// 极小角标 / 落款（11pt，相对 `.caption2` 缩放）。
     public static var micro: Font { font(for: .micro) }
 
-    /// 手绘状态栏时钟与电量（13pt，固定尺寸 + 等宽数字）。
+    /// 手绘状态栏时钟与电量（13pt，固定尺寸手绘数字）。
     public static var statusBar: Font { font(for: .statusBar) }
 
     /// 桌面小号小组件语录（16pt，相对 `.callout` 缩放）。

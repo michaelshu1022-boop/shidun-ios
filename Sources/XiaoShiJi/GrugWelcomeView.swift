@@ -32,6 +32,7 @@ public struct GrugWelcomeView: View {
     @State private var stageSubtitleSecondVisible: Bool = false
     @State private var stageActionVisible: Bool = false
     @State private var paperBreathing: Bool = false
+    @State private var pebbleBurst: Int = 0
 
     public init(
         surface: PaperSurface = .paper,
@@ -63,6 +64,15 @@ public struct GrugWelcomeView: View {
             .opacity(stageSunriseVisible ? 1 : 0)
             .allowsHitTesting(false)
 
+            // 1.5 极轻盈飘落小石粒层（随纸墨与朱砂微点柔和飘落，不拦截涂鸦手势）
+            FallingPebblesView(
+                color: palette.ink,
+                accentColor: palette.seal,
+                burstTrigger: pebbleBurst,
+                ambientEnabled: true
+            )
+            .ignoresSafeArea()
+
             // 2. 全屏透明可画 PencilKit 画布（随纸墨单色马克笔，落笔即画）
             DoodleCanvas(
                 initialDrawing: drawing,
@@ -76,10 +86,13 @@ public struct GrugWelcomeView: View {
                     drawing = updated
                     let nonEmpty = !updated.strokes.isEmpty
                     if hasStrokes != nonEmpty {
+                        if nonEmpty && !reduceMotion {
+                            pebbleBurst &+= 1
+                        }
                         if reduceMotion {
                             hasStrokes = nonEmpty
                         } else {
-                            withAnimation(.easeOut(duration: 0.24)) {
+                            withAnimation(.easeOut(duration: 0.36)) {
                                 hasStrokes = nonEmpty
                             }
                         }
@@ -96,19 +109,20 @@ public struct GrugWelcomeView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 36)
 
-                // 阶段 1（0.0s）：手绘日出轻盈淡入放大 + 纸面呼吸感
+                // 阶段 1（0.00s）：手绘日出舒缓淡入放大 + 纸面慢呼吸感
                 GrugLottieView(
                     .sunrise,
                     loopMode: .loop,
+                    speed: 0.72,
                     tintColor: palette.ink
                 )
                 .frame(width: 176, height: 118)
-                .scaleEffect(stageSunriseVisible ? (paperBreathing ? 1.018 : 1.0) : 0.86)
+                .scaleEffect(stageSunriseVisible ? (paperBreathing ? 1.016 : 1.0) : 0.88)
                 .offset(y: stageSunriseVisible ? 0 : 12)
                 .opacity(stageSunriseVisible ? 1 : 0)
                 .padding(.bottom, 10)
 
-                // 阶段 2（0.35s）：手写大标题「小石记」+ 迷你禅意叠石 + 手绘下划线弹性浮现
+                // 阶段 2（0.52s）：手写大标题「小石记」+ 迷你禅意叠石 + 手绘下划线从容浮现
                 VStack(spacing: 4) {
                     HStack(alignment: .center, spacing: 8) {
                         Text("小石记")
@@ -118,6 +132,7 @@ public struct GrugWelcomeView: View {
                         GrugLottieView(
                             .buddyIdle,
                             loopMode: .loop,
+                            speed: 0.65,
                             tintColor: palette.ink
                         )
                         .frame(width: 38, height: 38)
@@ -132,12 +147,12 @@ public struct GrugWelcomeView: View {
                         )
                         .frame(width: 108, height: 8)
                 }
-                .scaleEffect(stageTitleVisible ? 1.0 : 0.92)
+                .scaleEffect(stageTitleVisible ? 1.0 : 0.93)
                 .offset(y: stageTitleVisible ? 0 : 14)
                 .opacity(stageTitleVisible ? 1 : 0)
                 .padding(.bottom, 18)
 
-                // 阶段 3（0.65s）：温柔克制的副文案逐段柔滑显现
+                // 阶段 3（1.02s）：温柔克制的副文案逐段柔滑显现
                 VStack(spacing: 5) {
                     Text("每天留一页安静的纸，")
                         .grugText(.body)
@@ -157,11 +172,12 @@ public struct GrugWelcomeView: View {
 
                 Spacer(minLength: 22)
 
-                // 阶段 4（0.95s）：中部空白区涂鸦轻提示丝滑浮现，落笔后安静淡出
+                // 阶段 4（1.62s）：中部空白区涂鸦轻提示丝滑浮现，落笔后安静淡出
                 VStack(spacing: 6) {
                     GrugLottieView(
                         .drawHint,
                         loopMode: .loop,
+                        speed: 0.72,
                         tintColor: palette.ink.opacity(0.68)
                     )
                     .frame(width: 66, height: 66)
@@ -170,8 +186,8 @@ public struct GrugWelcomeView: View {
                         .grugText(.caption)
                         .foregroundStyle(palette.soft.opacity(0.88))
                 }
-                .scaleEffect(stageActionVisible ? 1.0 : 0.94)
-                .offset(y: stageActionVisible ? 0 : 16)
+                .scaleEffect(stageActionVisible ? 1.0 : 0.95)
+                .offset(y: stageActionVisible ? 0 : 14)
                 .opacity(stageActionVisible && !hasStrokes ? 1 : 0)
                 .accessibilityHidden(hasStrokes || !stageActionVisible)
 
@@ -211,7 +227,7 @@ public struct GrugWelcomeView: View {
                 .accessibilityHint("清空欢迎页上的涂鸦笔画")
             }
         }
-        // 5. 阶段 4（0.95s）：底部双线手绘大按钮丝滑弹起
+        // 5. 阶段 4（1.62s）：底部双线手绘大按钮从容浮起
         .overlay(alignment: .bottom) {
             Button {
                 enterToday()
@@ -246,8 +262,8 @@ public struct GrugWelcomeView: View {
                 }
             }
             .buttonStyle(.grugPress)
-            .scaleEffect(stageActionVisible ? 1.0 : 0.94)
-            .offset(y: stageActionVisible ? 0 : 22)
+            .scaleEffect(stageActionVisible ? 1.0 : 0.95)
+            .offset(y: stageActionVisible ? 0 : 18)
             .opacity(stageActionVisible ? 1 : 0)
             .padding(.horizontal, 28)
             .padding(.bottom, 28)
@@ -275,46 +291,47 @@ public struct GrugWelcomeView: View {
             return
         }
 
-        // 若已经完整展示（例如系统动态效果开关切换），只恢复纸面轻呼吸
+        // 若已经完整展示（例如系统动态效果开关切换），只恢复纸面慢呼吸
         if stageActionVisible {
-            withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 4.8).repeatForever(autoreverses: true)) {
                 paperBreathing = true
             }
             return
         }
 
-        // 阶段 1（0.00s）：手绘日出轻盈淡入放大 + 纸面呼吸感
-        withAnimation(.spring(response: 0.72, dampingFraction: 0.84)) {
+        // 阶段 1（0.00s）：手绘日出舒缓淡入放大 + 纸面慢呼吸感
+        withAnimation(.spring(response: 0.96, dampingFraction: 0.88)) {
             stageSunriseVisible = true
         }
-        withAnimation(.easeInOut(duration: 3.4).repeatForever(autoreverses: true)) {
+        withAnimation(.easeInOut(duration: 4.8).repeatForever(autoreverses: true)) {
             paperBreathing = true
         }
 
-        // 阶段 2（0.35s）：手写大标题「小石记」+ 下划线 + 迷你叠石弹性浮现
-        try? await Task.sleep(for: .milliseconds(350))
+        // 阶段 2（0.52s）：手写大标题「小石记」+ 下划线 + 迷你叠石从容浮现，同时轻洒几粒细小石子
+        try? await Task.sleep(for: .milliseconds(520))
         guard !Task.isCancelled else { return }
-        withAnimation(.spring(response: 0.62, dampingFraction: 0.74)) {
+        withAnimation(.spring(response: 0.88, dampingFraction: 0.84)) {
             stageTitleVisible = true
         }
+        pebbleBurst &+= 1
 
-        // 阶段 3（0.65s）：副文案逐段柔滑显现
-        try? await Task.sleep(for: .milliseconds(300))
+        // 阶段 3（1.02s）：副文案逐段柔和渐变显现
+        try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.46)) {
+        withAnimation(.easeOut(duration: 0.68)) {
             stageSubtitleFirstVisible = true
         }
 
-        try? await Task.sleep(for: .milliseconds(150))
+        try? await Task.sleep(for: .milliseconds(280))
         guard !Task.isCancelled else { return }
-        withAnimation(.easeOut(duration: 0.48)) {
+        withAnimation(.easeOut(duration: 0.72)) {
             stageSubtitleSecondVisible = true
         }
 
-        // 阶段 4（0.95s）：底部双线手绘大按钮与画布轻提示丝滑弹起
-        try? await Task.sleep(for: .milliseconds(150))
+        // 阶段 4（1.62s）：底部双线手绘大按钮与画布轻提示柔和浮起
+        try? await Task.sleep(for: .milliseconds(320))
         guard !Task.isCancelled else { return }
-        withAnimation(.spring(response: 0.60, dampingFraction: 0.76)) {
+        withAnimation(.spring(response: 0.84, dampingFraction: 0.84)) {
             stageActionVisible = true
         }
     }
@@ -327,7 +344,8 @@ public struct GrugWelcomeView: View {
         if reduceMotion {
             hasStrokes = false
         } else {
-            withAnimation(.easeOut(duration: 0.2)) {
+            pebbleBurst &+= 1
+            withAnimation(.easeOut(duration: 0.34)) {
                 hasStrokes = false
             }
         }

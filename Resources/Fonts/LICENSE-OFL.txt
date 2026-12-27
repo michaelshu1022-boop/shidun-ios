@@ -1,5 +1,10 @@
-Copyright 2020, 2024 LXGW (https://github.com/lxgw/yozai-font)
-Copyright (c) 2021-03-07, Y.Oz (Y.OzVox) (http://yozvox.web.fc2.com), words containing "Y.Oz" or "YOz" are reserved as font names.
+GrugHandSC.ttf (PostScript Name: GrugHandSC-Regular) is a Modified Version
+combining:
+  1. Xiaolai-Regular (小赖字体 v3.126, Simplified Chinese & CJK/punctuation subset)
+     Copyright 2020-2024 LXGW (https://github.com/lxgw/kose-font)
+     Copyright 2014 Nozomi Seto (https://ja.osdn.net/projects/setofont/)
+  2. Gaegu-Bold (ASCII Latin & Digits, U+0020..U+007E)
+     Copyright 2018 The Gaegu Project Authors (https://github.com/google/fonts/tree/main/ofl/gaegu)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
