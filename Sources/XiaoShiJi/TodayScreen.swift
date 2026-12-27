@@ -68,12 +68,9 @@ struct TodayScreen: View {
     @State private var pickedPhotoItems: [PhotosPickerItem] = []
     @State private var photoImportTask: Task<Void, Never>?
 
-    // 弹窗（通过 onDismiss 串行衔接二级弹窗，避免 iOS UIKit 同时转场冲突）
-    @State private var showCalendarSheet = false
+    // 弹窗
     @State private var showShareSheet = false
     @State private var showReminderSheet = false
-    @State private var pendingOpenReminder = false
-    @State private var pendingReplayWelcome = false
     @State private var reminderScheduler = ReminderScheduler()
 
     // 底部近 30 天横向手绘日历条数据与轻弹反馈状态
@@ -86,9 +83,9 @@ struct TodayScreen: View {
         .spring(response: 0.48, dampingFraction: 0.78)
     }
 
-    /// 涂鸦 / 摆图双态轻盈切换弹簧
+    /// 涂鸦 / 摆图双态柔弹切换弹簧（带轻微自然回弹，告别僵硬瞬切）
     private var stageModeSpring: Animation {
-        .spring(response: 0.36, dampingFraction: 0.84)
+        .spring(response: 0.44, dampingFraction: 0.72)
     }
 
     /// 舒缓面板展开动效节奏
@@ -279,29 +276,6 @@ struct TodayScreen: View {
         .onReceive(NotificationCenter.default.publisher(for: .jumpToToday)) { _ in
             selectJournalDate(Date(), logIfToday: true)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .openJournalCalendar)) { _ in
-            openCalendarSheet()
-        }
-        .sheet(isPresented: $showCalendarSheet, onDismiss: handleCalendarSheetDismissed) {
-            GrugCalendarSheet(
-                selectedDate: selectedDate,
-                palette: palette,
-                preferences: preferences,
-                onSelectDate: { chosenDate in
-                    showCalendarSheet = false
-                    selectJournalDate(chosenDate)
-                },
-                onOpenReminder: {
-                    pendingOpenReminder = true
-                    showCalendarSheet = false
-                },
-                onReplayWelcome: {
-                    pendingReplayWelcome = true
-                    showCalendarSheet = false
-                }
-            )
-            .environment(preferences)
-        }
         .sheet(isPresented: $showShareSheet) {
             ShareCardSheet(content: shareContent) {
                 showShareSheet = false
@@ -367,7 +341,7 @@ struct TodayScreen: View {
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 0) {
+            HStack(spacing: 2) {
                 if isDoodling {
                     Button {
                         doodleUndoTrigger &+= 1
@@ -389,7 +363,7 @@ struct TodayScreen: View {
                         maxSelectionCount: 6,
                         matching: .images
                     ) {
-                        GrugIcon(.photo, size: 18, lineWidth: 1.7)
+                        GrugIcon(.photo, size: 19, lineWidth: 1.65)
                             .foregroundStyle(palette.ink.opacity(0.86))
                             .frame(width: 42, height: 44)
                             .contentShape(Rectangle())
@@ -411,7 +385,7 @@ struct TodayScreen: View {
                     Button {
                         enterDoodling()
                     } label: {
-                        GrugIcon(.pen, size: 18, lineWidth: 1.7)
+                        GrugIcon(.pen, size: 18.5, lineWidth: 1.7)
                             .foregroundStyle(palette.ink.opacity(0.86))
                             .frame(width: 42, height: 44)
                             .contentShape(Rectangle())
@@ -424,27 +398,16 @@ struct TodayScreen: View {
                         maxSelectionCount: 6,
                         matching: .images
                     ) {
-                        GrugIcon(.photo, size: 18, lineWidth: 1.7)
+                        GrugIcon(.photo, size: 19, lineWidth: 1.65)
                             .foregroundStyle(palette.ink.opacity(0.86))
                             .frame(width: 42, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.grugPress)
                     .accessibilityLabel("给这一天贴照片")
-
-                    Button {
-                        openCalendarSheet()
-                    } label: {
-                        GrugIcon(.calendar, size: 18, lineWidth: 1.7)
-                            .foregroundStyle(palette.ink.opacity(0.86))
-                            .frame(width: 42, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.grugPress)
-                    .accessibilityLabel("打开手绘月历与偏好设置")
                 }
 
-                // 最右侧固定：复刻 Grug 截图右上角手绘涂黑圆点，轻点展开 10 套纸色条
+                // 最右侧固定：复刻 Grug 截图右上角手绘涂黑圆点，轻点展开 10 套纸色与小石偏好
                 Button {
                     if reduceMotion {
                         showPalettePicker.toggle()
@@ -470,66 +433,150 @@ struct TodayScreen: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
-                .accessibilityLabel(showPalettePicker ? "收起纸面配色条" : "切换纸面颜色")
+                .accessibilityLabel(showPalettePicker ? "收起纸面与偏好面板" : "切换纸面颜色与偏好")
                 .accessibilityAddTraits(showPalettePicker ? .isSelected : [])
             }
         }
     }
 
-    // MARK: - 10 套纸色圆点快切条（含截图同款薰衣草紫 lavender）
+    // MARK: - 10 套手绘纸色圆点快切条 + 轻量偏好条
 
     private var surfacePickerBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(PaperSurface.allCases) { surface in
-                    let previewPalette = SurfacePalette(surface: surface, colorScheme: colorScheme)
-                    let selected = preferences.surface == surface
-                    Button {
-                        selectSurface(surface)
-                    } label: {
-                        VStack(spacing: 4) {
-                            ZStack {
-                                Circle()
-                                    .fill(previewPalette.background)
-                                    .frame(width: 28, height: 28)
-                                    .overlay {
-                                        Circle()
-                                            .strokeBorder(previewPalette.ink.opacity(0.45), lineWidth: 1.3)
+        VStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(PaperSurface.allCases.enumerated()), id: \.element.id) { idx, surface in
+                        let previewPalette = SurfacePalette(surface: surface, colorScheme: colorScheme)
+                        let selected = preferences.surface == surface
+                        let seed = CGFloat(idx) * 1.47 + 0.9
+                        Button {
+                            selectSurface(surface)
+                        } label: {
+                            VStack(spacing: 4) {
+                                ZStack {
+                                    SketchCircle(wobble: 1.25, seed: seed)
+                                        .fill(previewPalette.background)
+                                        .frame(width: 28, height: 28)
+                                        .overlay {
+                                            SketchCircle(wobble: 1.25, seed: seed)
+                                                .stroke(
+                                                    previewPalette.ink.opacity(0.50),
+                                                    style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
+                                                )
+                                        }
+                                    SketchCircle(wobble: 0.45, seed: seed + 2.1)
+                                        .fill(previewPalette.ink)
+                                        .frame(width: 7.5, height: 7.5)
+                                    if selected {
+                                        SketchBorder(
+                                            color: palette.ink,
+                                            lineWidth: 1.8,
+                                            wobble: 1.35,
+                                            seed: seed + 3.1
+                                        )
+                                        .frame(width: 36, height: 36)
                                     }
-                                Circle()
-                                    .fill(previewPalette.ink)
-                                    .frame(width: 7, height: 7)
-                                if selected {
-                                    SketchBorder(
-                                        color: palette.ink,
-                                        lineWidth: 1.8,
-                                        wobble: 1.2,
-                                        seed: 3.1
-                                    )
-                                    .frame(width: 36, height: 36)
                                 }
-                            }
-                            .frame(width: 44, height: 38)
+                                .frame(width: 44, height: 38)
 
-                            Text(surface.title)
-                                .font(GrugFont.micro)
-                                .foregroundStyle(selected ? palette.ink : palette.soft)
+                                Text(surface.title)
+                                    .font(GrugFont.micro)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .foregroundStyle(selected ? palette.ink : palette.soft)
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.grugPress)
+                        .accessibilityLabel("纸面：\(surface.title)，\(surface.subtitle)")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                    .buttonStyle(.grugPress)
-                    .accessibilityLabel("纸面：\(surface.title)，\(surface.subtitle)")
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
+                .padding(.horizontal, 4)
+                .padding(.top, 6)
             }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 6)
+
+            SketchUnderline(seed: 5.4)
+                .stroke(palette.ink.opacity(0.14), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+                .frame(height: 3)
+                .padding(.horizontal, 10)
+
+            // 轻量手绘偏好快捷条（每日提醒 / 手绘状态栏 / 重温开屏）
+            HStack(spacing: 8) {
+                Button {
+                    showPalettePicker = false
+                    showReminderSheet = true
+                } label: {
+                    HStack(spacing: 4) {
+                        GrugIcon(.bell, size: 13, lineWidth: 1.55)
+                        Text("每日提醒")
+                            .font(GrugFont.micro)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(palette.ink.opacity(0.84))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        SketchFrame(wobble: 1.1, seed: 1.9)
+                            .stroke(palette.ink.opacity(0.24), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+                    )
+                }
+                .buttonStyle(.grugPress)
+
+                Button {
+                    preferences.usesHandDrawnStatusBar.toggle()
+                    if preferences.hapticsEnabled {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        GrugIcon(preferences.usesHandDrawnStatusBar ? .check : .pen, size: 12, lineWidth: 1.55)
+                        Text("手绘状态栏")
+                            .font(GrugFont.micro)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(preferences.usesHandDrawnStatusBar ? palette.ink : palette.soft)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        SketchFrame(wobble: 1.1, seed: 3.3)
+                            .stroke(
+                                preferences.usesHandDrawnStatusBar ? palette.seal.opacity(0.55) : palette.ink.opacity(0.20),
+                                style: StrokeStyle(lineWidth: 1.15, lineCap: .round)
+                            )
+                    )
+                }
+                .buttonStyle(.grugPress)
+
+                Spacer(minLength: 0)
+
+                Button {
+                    showPalettePicker = false
+                    replayWelcome()
+                } label: {
+                    HStack(spacing: 4) {
+                        GrugIcon(.sunrise, size: 13, lineWidth: 1.5)
+                        Text("重温开屏")
+                            .font(GrugFont.micro)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(palette.soft.opacity(0.88))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                }
+                .buttonStyle(.grugPress)
+            }
+            .padding(.horizontal, 8)
+            .padding(.bottom, 6)
         }
         .background(
             SketchCardBackground(
-                fill: palette.card.opacity(0.62),
-                border: palette.ink.opacity(0.20),
-                lineWidth: 1.3,
+                fill: palette.card.opacity(0.68),
+                border: palette.ink.opacity(0.22),
+                lineWidth: 1.35,
                 seed: 2.8
             )
             .padding(2)
@@ -661,6 +708,7 @@ struct TodayScreen: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: stageHeight, alignment: .top)
+        .animation(reduceMotion ? .none : stageModeSpring, value: isDoodling)
         .overlay(alignment: .center) {
             if showStageSparkle {
                 GrugLottieView(
@@ -724,6 +772,7 @@ struct TodayScreen: View {
         .shadow(color: palette.ink.opacity(palette.isDark ? 0.22 : 0.06), radius: 5, y: 2)
         .opacity(isDraggingPhoto ? 0.30 : 1.0)
         .allowsHitTesting(!isDraggingPhoto)
+        .animation(reduceMotion ? .none : stageModeSpring, value: isDoodling)
         .animation(reduceMotion ? .none : .easeOut(duration: 0.22), value: isDraggingPhoto)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("画布模式切换")
@@ -740,25 +789,28 @@ struct TodayScreen: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                GrugIcon(icon, size: 12.5, lineWidth: 1.65)
+                GrugIcon(icon, size: icon == .photo ? 13.5 : 12.5, lineWidth: 1.65)
+                    .scaleEffect(isSelected ? 1.06 : 0.94)
+                    .rotationEffect(.degrees(isSelected ? (icon == .pen ? -6 : 3) : 0))
                 Text(title)
                     .font(GrugFont.micro)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(isSelected ? palette.ink : palette.soft.opacity(0.82))
+            .foregroundStyle(isSelected ? palette.ink : palette.soft.opacity(0.76))
+            .scaleEffect(isSelected ? 1.02 : 0.97)
             .padding(.horizontal, 11)
             .frame(minHeight: 30)
             .background {
                 if isSelected {
-                    SketchFrame(wobble: 1.1, seed: seed)
-                        .fill(palette.card.opacity(0.95))
+                    SketchFrame(wobble: 1.2, seed: seed)
+                        .fill(palette.card.opacity(0.96))
                         .overlay(
-                            SketchFrame(wobble: 1.1, seed: seed)
+                            SketchFrame(wobble: 1.2, seed: seed)
                                 .stroke(
-                                    accentColor.opacity(0.76),
-                                    style: StrokeStyle(lineWidth: 1.45, lineCap: .round, lineJoin: .round)
+                                    accentColor.opacity(0.78),
+                                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
                                 )
                         )
                         .matchedGeometryEffect(id: "stageModeActivePill-\(activeDayNumber)", in: stripNamespace)
@@ -1039,27 +1091,6 @@ struct TodayScreen: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .bottom, spacing: 12) {
-                    // 最左侧起点：手绘月历入口
-                    Button {
-                        openCalendarSheet()
-                    } label: {
-                        VStack(spacing: 6) {
-                            GrugIcon(.calendar, size: 22, lineWidth: 1.7)
-                                .foregroundStyle(palette.ink.opacity(0.78))
-                                .frame(width: 38, height: 38)
-                            Text("全部")
-                                .font(GrugFont.micro)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .foregroundStyle(palette.soft.opacity(0.86))
-                        }
-                        .frame(width: 46, height: 82)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.grugPress)
-                    .id("calendar-all")
-                    .accessibilityLabel("打开全部手绘月历")
-
                     // 近 30 天日期序列
                     ForEach(recentStrip) { item in
                         calendarBarItem(item)
@@ -1256,24 +1287,6 @@ struct TodayScreen: View {
     }
 
     // MARK: - 交互动作
-
-    private func openCalendarSheet() {
-        flushPendingDoodleSyncIfNeeded()
-        if isEditingNote { commitNote() }
-        isDoodling = false
-        isDraggingPhoto = false
-        showCalendarSheet = true
-    }
-
-    private func handleCalendarSheetDismissed() {
-        if pendingOpenReminder {
-            pendingOpenReminder = false
-            showReminderSheet = true
-        } else if pendingReplayWelcome {
-            pendingReplayWelcome = false
-            replayWelcome()
-        }
-    }
 
     private func openShareSheet() {
         flushPendingDoodleSyncIfNeeded()

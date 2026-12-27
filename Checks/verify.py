@@ -329,12 +329,17 @@ def check_resources() -> None:
         "TodayScreen 已移除「已涂鸦」标记",
         "TodayScreen 仍包含已废弃的「已涂鸦」标记",
     )
-    today_v2_symbols = ("PhotoStackView(", "GrugCalendarSheet(", "SketchWavyCapsule", "SketchScribbledDot")
+    today_v2_symbols = ("PhotoStackView(", "SketchWavyCapsule", "SketchScribbledDot", "SketchCircle")
     missing_today_v2 = [sym for sym in today_v2_symbols if sym not in today]
     check(
         not missing_today_v2,
-        "TodayScreen 已接入 PhotoStackView、GrugCalendarSheet、SketchWavyCapsule 与 SketchScribbledDot",
-        f"TodayScreen 缺少 v2 核心组件: {missing_today_v2}",
+        "TodayScreen 已接入 PhotoStackView、SketchWavyCapsule、SketchScribbledDot 与 SketchCircle",
+        f"TodayScreen 缺少核心组件: {missing_today_v2}",
+    )
+    check(
+        "GrugCalendarSheet(" not in today and "showCalendarSheet" not in today,
+        "TodayScreen 已移除应用内日历弹窗与入口（日历仅保留在桌面小组件）",
+        "TodayScreen 仍保留应用内日历弹窗或入口",
     )
 
     record_src = (ROOT / "Sources" / "Shared" / "Data" / "WisdomRecord.swift").read_text(encoding="utf-8")
@@ -1215,9 +1220,16 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
     )
     widget_src = widget_swift_path.read_text(encoding="utf-8") if widget_swift_path.is_file() else ""
     check(
-        "photoPath" in widget_src and "WidgetPolaroidPhoto" in widget_src,
-        "XiaoShiJiWidget.swift 已接入 photoPath 与 WidgetPolaroidPhoto",
-        "XiaoShiJiWidget.swift 缺少 photoPath 或 WidgetPolaroidPhoto",
+        "photoSlots" in widget_src and "WidgetPolaroidPhoto" in widget_src and "widgetPhotoManifestURL" in app_group_src,
+        "AppGroup 与 XiaoShiJiWidget 已接入多图清单 widgetPhotoManifestURL、photoSlots 与 WidgetPolaroidPhoto",
+        "AppGroup 或 XiaoShiJiWidget 缺少多图同步与展示链路",
+    )
+    doodle_ink_src = (ROOT / "Sources" / "XiaoShiJi" / "DoodleInk.swift").read_text(encoding="utf-8")
+    doodle_canvas_src = (ROOT / "Sources" / "XiaoShiJi" / "DoodleCanvas.swift").read_text(encoding="utf-8")
+    check(
+        "isAdaptivePaperInkColor" in doodle_ink_src and "recolorAdaptiveStrokesIfNeeded" in doodle_canvas_src,
+        "DoodleInk 与 DoodleCanvas 已接入纸色切换即时重绘自适应墨色逻辑",
+        "DoodleInk 或 DoodleCanvas 缺少纸色切换即时重绘墨色逻辑",
     )
 
     # v4.3 XiaoShiJiWidget-Info.plist CFBundleDisplayName 与 XiaoShiJi.xcscheme 显式包含 XiaoShiJiWidget.appex

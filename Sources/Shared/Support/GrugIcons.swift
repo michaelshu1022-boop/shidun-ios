@@ -474,20 +474,42 @@ private struct GrugIconShape: Shape, Sendable {
             p.addLine(to: CGPoint(x: w * 0.78, y: h * 0.64))
 
         case .search:
-            p.addEllipse(in: CGRect(x: w * 0.18, y: h * 0.18, width: w * 0.46, height: h * 0.46))
+            // 手绘微歪圆镜框 + 略弯手柄
+            p.move(to: CGPoint(x: w * 0.41, y: h * 0.17))
+            p.addCurve(
+                to: CGPoint(x: w * 0.65, y: h * 0.42),
+                control1: CGPoint(x: w * 0.57, y: h * 0.16),
+                control2: CGPoint(x: w * 0.66, y: h * 0.28)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.40, y: h * 0.65),
+                control1: CGPoint(x: w * 0.64, y: h * 0.56),
+                control2: CGPoint(x: w * 0.54, y: h * 0.66)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.17, y: h * 0.40),
+                control1: CGPoint(x: w * 0.26, y: h * 0.64),
+                control2: CGPoint(x: w * 0.16, y: h * 0.54)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.42, y: h * 0.17),
+                control1: CGPoint(x: w * 0.18, y: h * 0.26),
+                control2: CGPoint(x: w * 0.29, y: h * 0.17)
+            )
             p.move(to: CGPoint(x: w * 0.58, y: h * 0.58))
-            p.addLine(to: CGPoint(x: w * 0.84, y: h * 0.83))
+            p.addQuadCurve(to: CGPoint(x: w * 0.85, y: h * 0.83), control: CGPoint(x: w * 0.72, y: h * 0.68))
 
         case .close:
             p.move(to: CGPoint(x: w * 0.24, y: h * 0.24))
-            p.addLine(to: CGPoint(x: w * 0.76, y: h * 0.76))
+            p.addQuadCurve(to: CGPoint(x: w * 0.76, y: h * 0.76), control: CGPoint(x: w * 0.51, y: h * 0.48))
             p.move(to: CGPoint(x: w * 0.76, y: h * 0.25))
-            p.addLine(to: CGPoint(x: w * 0.24, y: h * 0.75))
+            p.addQuadCurve(to: CGPoint(x: w * 0.24, y: h * 0.75), control: CGPoint(x: w * 0.49, y: h * 0.52))
 
         case .check:
-            p.move(to: CGPoint(x: w * 0.20, y: h * 0.54))
-            p.addLine(to: CGPoint(x: w * 0.42, y: h * 0.76))
-            p.addLine(to: CGPoint(x: w * 0.82, y: h * 0.26))
+            // 手绘柔和轻弧对勾
+            p.move(to: CGPoint(x: w * 0.19, y: h * 0.53))
+            p.addQuadCurve(to: CGPoint(x: w * 0.42, y: h * 0.76), control: CGPoint(x: w * 0.30, y: h * 0.68))
+            p.addQuadCurve(to: CGPoint(x: w * 0.83, y: h * 0.24), control: CGPoint(x: w * 0.60, y: h * 0.51))
 
         case .chevronUp:
             p.move(to: CGPoint(x: w * 0.22, y: h * 0.64))
@@ -596,20 +618,44 @@ private struct GrugIconShape: Shape, Sendable {
             )
 
         case .photo:
-            // 手绘相片外框 + 远山轮廓 + 小太阳
-            p.move(to: CGPoint(x: w * 0.14, y: h * 0.22))
-            p.addQuadCurve(to: CGPoint(x: w * 0.86, y: h * 0.21), control: CGPoint(x: w * 0.50, y: h * 0.19))
-            p.addQuadCurve(to: CGPoint(x: w * 0.85, y: h * 0.80), control: CGPoint(x: w * 0.88, y: h * 0.50))
-            p.addQuadCurve(to: CGPoint(x: w * 0.15, y: h * 0.79), control: CGPoint(x: w * 0.50, y: h * 0.82))
-            p.addQuadCurve(to: CGPoint(x: w * 0.14, y: h * 0.22), control: CGPoint(x: w * 0.12, y: h * 0.50))
-            // 远山
-            p.move(to: CGPoint(x: w * 0.20, y: h * 0.69))
-            p.addLine(to: CGPoint(x: w * 0.41, y: h * 0.45))
-            p.addLine(to: CGPoint(x: w * 0.56, y: h * 0.60))
-            p.addLine(to: CGPoint(x: w * 0.67, y: h * 0.49))
-            p.addLine(to: CGPoint(x: w * 0.80, y: h * 0.68))
-            // 右上角小太阳圆点
-            p.addEllipse(in: CGRect(x: w * 0.62, y: h * 0.30, width: w * 0.12, height: h * 0.12))
+            // 手绘微倾拍立得相片：略歪和纸胶带小片 + 圆润手绘拍立得外框（宽下巴）+ 柔弧小山丘与手绘小太阳
+            // 1. 顶部小胶带横片
+            p.move(to: CGPoint(x: w * 0.37, y: h * 0.145))
+            p.addQuadCurve(to: CGPoint(x: w * 0.62, y: h * 0.125), control: CGPoint(x: w * 0.50, y: h * 0.115))
+            // 2. 微倾手绘拍立得外框（自然不规则圆角）
+            p.move(to: CGPoint(x: w * 0.18, y: h * 0.215))
+            p.addQuadCurve(to: CGPoint(x: w * 0.80, y: h * 0.185), control: CGPoint(x: w * 0.49, y: h * 0.175))
+            p.addQuadCurve(to: CGPoint(x: w * 0.85, y: h * 0.255), control: CGPoint(x: w * 0.845, y: h * 0.19))
+            p.addQuadCurve(to: CGPoint(x: w * 0.87, y: h * 0.785), control: CGPoint(x: w * 0.885, y: h * 0.52))
+            p.addQuadCurve(to: CGPoint(x: w * 0.805, y: h * 0.855), control: CGPoint(x: w * 0.865, y: h * 0.845))
+            p.addQuadCurve(to: CGPoint(x: w * 0.21, y: h * 0.875), control: CGPoint(x: w * 0.51, y: h * 0.89))
+            p.addQuadCurve(to: CGPoint(x: w * 0.145, y: h * 0.81), control: CGPoint(x: w * 0.155, y: h * 0.865))
+            p.addQuadCurve(to: CGPoint(x: w * 0.135, y: h * 0.275), control: CGPoint(x: w * 0.115, y: h * 0.54))
+            p.addQuadCurve(to: CGPoint(x: w * 0.18, y: h * 0.215), control: CGPoint(x: w * 0.14, y: h * 0.22))
+            // 3. 拍立得画幅底分割线（留出经典宽下巴）
+            p.move(to: CGPoint(x: w * 0.175, y: h * 0.69))
+            p.addQuadCurve(to: CGPoint(x: w * 0.835, y: h * 0.665), control: CGPoint(x: w * 0.50, y: h * 0.695))
+            // 4. 柔和曲线小山丘（拒绝尖折直线）
+            p.move(to: CGPoint(x: w * 0.21, y: h * 0.66))
+            p.addQuadCurve(to: CGPoint(x: w * 0.48, y: h * 0.50), control: CGPoint(x: w * 0.34, y: h * 0.47))
+            p.addQuadCurve(to: CGPoint(x: w * 0.79, y: h * 0.635), control: CGPoint(x: w * 0.64, y: h * 0.54))
+            // 5. 右上手绘小太阳圆圈
+            p.move(to: CGPoint(x: w * 0.64, y: h * 0.31))
+            p.addCurve(
+                to: CGPoint(x: w * 0.72, y: h * 0.39),
+                control1: CGPoint(x: w * 0.70, y: h * 0.305),
+                control2: CGPoint(x: w * 0.73, y: h * 0.35)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.635, y: h * 0.43),
+                control1: CGPoint(x: w * 0.71, y: h * 0.43),
+                control2: CGPoint(x: w * 0.665, y: h * 0.44)
+            )
+            p.addCurve(
+                to: CGPoint(x: w * 0.64, y: h * 0.31),
+                control1: CGPoint(x: w * 0.585, y: h * 0.41),
+                control2: CGPoint(x: w * 0.59, y: h * 0.315)
+            )
 
         case .calendar:
             // 手绘月历外框 + 顶部双环 + 横栏 + 3x2 网格

@@ -22,6 +22,14 @@ import WidgetKit
 
 // MARK: - 时间线条目
 
+struct WidgetPhotoSlot: Hashable, Sendable {
+    let path: String
+    let normX: Double
+    let normY: Double
+    let angle: Double
+    let isScattered: Bool
+}
+
 struct WisdomEntry: TimelineEntry, Sendable {
     let date: Date
     let dayNumber: Int
@@ -30,8 +38,14 @@ struct WisdomEntry: TimelineEntry, Sendable {
     let compactDateLabel: String
     let surface: PaperSurface
     let doodlePath: String?
-    let photoPath: String?
+    let photoSlots: [WidgetPhotoSlot]
+    let totalPhotoCount: Int
     let showsDoodle: Bool
+
+    /// 兼容读取顶层单图路径。
+    var photoPath: String? {
+        photoSlots.last?.path
+    }
 
     /// Grug 风格极简点分日期（如 `5.11` / `12.27`），用于左下角手写落款 `小石记 · M.d`。
     var dotDateLabel: String {
@@ -65,7 +79,8 @@ struct WisdomProvider: AppIntentTimelineProvider {
             compactDateLabel: DateLabels.compactDay(now),
             surface: .lavender,
             doodlePath: nil,
-            photoPath: nil,
+            photoSlots: [],
+            totalPhotoCount: 0,
             showsDoodle: true
         )
     }
@@ -82,6 +97,9 @@ struct WisdomProvider: AppIntentTimelineProvider {
 
         let entries = upcoming.map { item -> WisdomEntry in
             let dayNum = daily.dayNumber(of: item.date)
+            let photos = configuration.showsDoodle
+                ? existingPhotos(forDayNumber: dayNum)
+                : (slots: [], totalCount: 0)
             return WisdomEntry(
                 date: item.date,
                 dayNumber: dayNum,
@@ -90,7 +108,8 @@ struct WisdomProvider: AppIntentTimelineProvider {
                 compactDateLabel: DateLabels.compactDay(item.date),
                 surface: resolvedSurface,
                 doodlePath: configuration.showsDoodle ? existingDoodlePath(forDayNumber: dayNum) : nil,
-                photoPath: configuration.showsDoodle ? existingPhotoPath(forDayNumber: dayNum) : nil,
+                photoSlots: photos.slots,
+                totalPhotoCount: photos.totalCount,
                 showsDoodle: configuration.showsDoodle
             )
         }
@@ -104,6 +123,9 @@ struct WisdomProvider: AppIntentTimelineProvider {
         let resolvedSurface = resolveSurface(for: configuration)
         let wisdom = daily.wisdom(on: date)
         let dayNum = daily.dayNumber(of: date)
+        let photos = configuration.showsDoodle
+            ? existingPhotos(forDayNumber: dayNum)
+            : (slots: [], totalCount: 0)
 
         return WisdomEntry(
             date: date,
@@ -113,7 +135,8 @@ struct WisdomProvider: AppIntentTimelineProvider {
             compactDateLabel: DateLabels.compactDay(date),
             surface: resolvedSurface,
             doodlePath: configuration.showsDoodle ? existingDoodlePath(forDayNumber: dayNum) : nil,
-            photoPath: configuration.showsDoodle ? existingPhotoPath(forDayNumber: dayNum) : nil,
+            photoSlots: photos.slots,
+            totalPhotoCount: photos.totalCount,
             showsDoodle: configuration.showsDoodle
         )
     }
@@ -131,12 +154,55 @@ struct WisdomProvider: AppIntentTimelineProvider {
         return url.path
     }
 
-    private func existingPhotoPath(forDayNumber dayNumber: Int) -> String? {
-        guard let url = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
-              FileManager.default.fileExists(atPath: url.path) else {
-            return nil
+    private func existingPhotos(forDayNumber dayNumber: Int) -> (slots: [WidgetPhotoSlot], totalCount: Int) {
+        let fm = FileManager.default
+        if let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber),
+           let data = try? Data(contentsOf: manifestURL),
+           let manifest = try? JSONDecoder().decode(WidgetPhotoManifest.self, from: data) {
+            var slots: [WidgetPhotoSlot] = []
+            slots.reserveCapacity(manifest.items.count)
+            for item in manifest.items.prefix(AppGroup.maxWidgetPhotosPerDay) {
+                guard let photoURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: item.index),
+                      fm.fileExists(atPath: photoURL.path) else {
+                    continue
+                }
+                slots.append(
+                    WidgetPhotoSlot(
+                        path: photoURL.path,
+                        normX: item.normX,
+                        normY: item.normY,
+                        angle: item.angle,
+                        isScattered: item.isScattered
+                    )
+                )
+            }
+            if !slots.isEmpty {
+                return (slots, max(manifest.totalCount, slots.count))
+            }
         }
-        return url.path
+
+        // 无 manifest 时按槽位编号回退扫描
+        var indexedSlots: [WidgetPhotoSlot] = []
+        for idx in 0..<AppGroup.maxWidgetPhotosPerDay {
+            if let url = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: idx),
+               fm.fileExists(atPath: url.path) {
+                indexedSlots.append(
+                    WidgetPhotoSlot(path: url.path, normX: 0, normY: 0, angle: 0, isScattered: false)
+                )
+            }
+        }
+        if !indexedSlots.isEmpty {
+            return (indexedSlots, indexedSlots.count)
+        }
+
+        // 兼容旧版单图缓存 `day-<N>.jpg`
+        if let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
+           fm.fileExists(atPath: legacyURL.path) {
+            let slot = WidgetPhotoSlot(path: legacyURL.path, normX: 0, normY: 0, angle: 0, isScattered: false)
+            return ([slot], 1)
+        }
+
+        return ([], 0)
     }
 }
 
@@ -373,9 +439,11 @@ private struct WidgetPolaroidPhoto: View {
     var height: CGFloat
     var tiltDegrees: Double
     var isCompact: Bool = false
+    var seedOffset: Int = 0
+    var showTape: Bool = true
 
     private var seed: CGFloat {
-        CGFloat((dayNumber &* 13) % 97) * 0.17 + 0.6
+        CGFloat((((dayNumber &+ seedOffset &* 31) &* 13) % 97 + 97) % 97) * 0.17 + 0.6
     }
 
     private var paperFill: Color {
@@ -387,13 +455,13 @@ private struct WidgetPolaroidPhoto: View {
     }
 
     var body: some View {
-        let sidePad: CGFloat = isCompact ? 5.0 : 7.0
-        let topPad: CGFloat = isCompact ? 5.5 : 7.5
-        let bottomPad: CGFloat = isCompact ? 11.0 : 15.5
-        let photoW = max(24, width - sidePad * 2)
-        let photoH = max(24, height - topPad - bottomPad)
-        let tapeW = min(width * 0.44, isCompact ? 34 : 48)
-        let tapeH: CGFloat = isCompact ? 9.5 : 12.5
+        let sidePad: CGFloat = isCompact ? 4.5 : 6.5
+        let topPad: CGFloat = isCompact ? 5.0 : 7.0
+        let bottomPad: CGFloat = isCompact ? 10.0 : 14.5
+        let photoW = max(22, width - sidePad * 2)
+        let photoH = max(22, height - topPad - bottomPad)
+        let tapeW = min(width * 0.44, isCompact ? 30 : 44)
+        let tapeH: CGFloat = isCompact ? 8.5 : 11.5
         let tapeTilt = tiltDegrees >= 0 ? -4.2 : 4.2
 
         ZStack(alignment: .top) {
@@ -427,22 +495,24 @@ private struct WidgetPolaroidPhoto: View {
             .overlay(
                 SketchBorder(
                     color: palette.ink.opacity(palette.isDark ? 0.56 : 0.72),
-                    lineWidth: isCompact ? 1.2 : 1.45,
+                    lineWidth: isCompact ? 1.15 : 1.4,
                     wobble: 1.5,
                     seed: seed
                 )
             )
 
             // 顶部半透明手绘和纸胶带
-            SketchTape(teethCount: 4, seed: seed + 2.3)
-                .fill(tapeFill)
-                .overlay(
-                    SketchTape(teethCount: 4, seed: seed + 2.3)
-                        .stroke(palette.ink.opacity(0.28), lineWidth: 0.8)
-                )
-                .frame(width: tapeW, height: tapeH)
-                .rotationEffect(.degrees(tapeTilt))
-                .offset(y: -tapeH * 0.42)
+            if showTape {
+                SketchTape(teethCount: 4, seed: seed + 2.3)
+                    .fill(tapeFill)
+                    .overlay(
+                        SketchTape(teethCount: 4, seed: seed + 2.3)
+                            .stroke(palette.ink.opacity(0.28), lineWidth: 0.8)
+                    )
+                    .frame(width: tapeW, height: tapeH)
+                    .rotationEffect(.degrees(tapeTilt))
+                    .offset(y: -tapeH * 0.42)
+            }
         }
         .rotationEffect(.degrees(tiltDegrees))
         .accessibilityHidden(true)
@@ -534,7 +604,7 @@ struct XiaoShiJiWidgetEntryView: View {
     // MARK: 2. 桌面中号（.systemMedium）
 
     private var mediumWidgetView: some View {
-        let photoImage = entry.showsDoodle ? loadPhotoImage() : nil
+        let photoItems = entry.showsDoodle ? loadPhotoItems() : []
         let doodleImage = entry.showsDoodle ? loadDoodleImage() : nil
         let photoTilt = Self.polaroidTiltDegrees(for: entry.dayNumber)
 
@@ -543,7 +613,7 @@ struct XiaoShiJiWidgetEntryView: View {
             PaperGrain(color: palette.grain, density: 48)
 
             VStack(alignment: .leading, spacing: 8) {
-                // 主区：左 64% 大字手写语录 + 右 36% 当日拍立得照片 / 单色涂鸦 / 极简手绘叠石
+                // 主区：左 64% 大字手写语录 + 右 36% 当日多图手绘拍立得 / 单色涂鸦 / 极简手绘叠石
                 GeometryReader { proxy in
                     let spacing: CGFloat = 12
                     let usableWidth = max(0, proxy.size.width - spacing)
@@ -563,7 +633,7 @@ struct XiaoShiJiWidgetEntryView: View {
                             .frame(width: quoteWidth, alignment: .leading)
 
                         mediumArtStage(
-                            photo: photoImage,
+                            photos: photoItems,
                             doodle: doodleImage,
                             artWidth: artWidth,
                             artHeight: artHeight,
@@ -607,14 +677,49 @@ struct XiaoShiJiWidgetEntryView: View {
 
     @ViewBuilder
     private func mediumArtStage(
-        photo: Image?,
+        photos: [LoadedWidgetPhoto],
         doodle: Image?,
         artWidth: CGFloat,
         artHeight: CGFloat,
         photoTilt: Double
     ) -> some View {
-        if let photo, let doodle {
-            // 照片为主 + 右下角叠一角单色涂鸦小贴片
+        if photos.count >= 2 {
+            // 多张照片（最多扇形展示 3 张）+ 可选右下角单色涂鸦小贴片
+            let visible = Array(photos.suffix(3))
+            let cardW = min(max(48, artWidth * 0.64), max(48, artHeight * 0.72))
+            let cardH = min(max(52, artHeight * 0.76), cardW * 1.08)
+            let badgeSize = min(40, max(30, artWidth * 0.38))
+            let overflowCount = max(0, entry.totalPhotoCount - visible.count)
+
+            ZStack {
+                ForEach(Array(visible.enumerated()), id: \.offset) { idx, item in
+                    let layout = Self.mediumFanTransform(index: idx, count: visible.count)
+                    WidgetPolaroidPhoto(
+                        image: item.image,
+                        palette: palette,
+                        dayNumber: entry.dayNumber,
+                        width: cardW,
+                        height: cardH,
+                        tiltDegrees: layout.tilt,
+                        isCompact: true,
+                        seedOffset: idx + 1,
+                        showTape: idx == visible.count - 1
+                    )
+                    .offset(x: layout.dx, y: layout.dy)
+                }
+
+                if let doodle {
+                    mediumDoodleStamp(doodle: doodle, size: badgeSize)
+                }
+
+                if overflowCount > 0 {
+                    widgetOverflowBadge(extraCount: overflowCount)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: doodle == nil ? .bottomTrailing : .topTrailing)
+                        .offset(x: 2, y: doodle == nil ? 2 : -2)
+                }
+            }
+        } else if let photo = photos.first?.image, let doodle {
+            // 单张照片 + 右下角叠一角单色涂鸦小贴片
             let cardW = min(max(56, artWidth * 0.78), max(56, artHeight * 0.80))
             let cardH = min(max(60, artHeight * 0.84), cardW * 1.08)
             let badgeSize = min(44, max(32, artWidth * 0.42))
@@ -631,33 +736,10 @@ struct XiaoShiJiWidgetEntryView: View {
                 )
                 .offset(x: -5, y: -2)
 
-                doodle
-                    .renderingMode(.template)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .foregroundStyle(palette.ink)
-                    .padding(4)
-                    .frame(width: badgeSize, height: badgeSize)
-                    .background(
-                        SketchFrame(wobble: 1.1, seed: 4.3)
-                            .fill(palette.background.opacity(0.90))
-                    )
-                    .overlay(
-                        SketchBorder(
-                            color: palette.ink.opacity(0.45),
-                            lineWidth: 1.0,
-                            wobble: 1.1,
-                            seed: 4.3
-                        )
-                    )
-                    .rotationEffect(.degrees(3.6))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .offset(x: 2, y: 2)
-                    .accessibilityHidden(true)
+                mediumDoodleStamp(doodle: doodle, size: badgeSize)
             }
-        } else if let photo {
-            // 仅有照片：微倾手绘拍立得纸框 + 顶部和纸胶带
+        } else if let photo = photos.first?.image {
+            // 仅有单张照片：微倾手绘拍立得纸框 + 顶部和纸胶带
             let cardW = min(max(62, artWidth * 0.88), max(62, artHeight * 0.88))
             let cardH = min(max(66, artHeight * 0.90), cardW * 1.08)
 
@@ -691,10 +773,37 @@ struct XiaoShiJiWidgetEntryView: View {
         }
     }
 
-    // MARK: 3. 桌面大号（.systemLarge · Grug 招牌留白照片与涂鸦大组件）
+    private func mediumDoodleStamp(doodle: Image, size: CGFloat) -> some View {
+        doodle
+            .renderingMode(.template)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .foregroundStyle(palette.ink)
+            .padding(4)
+            .frame(width: size, height: size)
+            .background(
+                SketchFrame(wobble: 1.1, seed: 4.3)
+                    .fill(palette.background.opacity(0.90))
+            )
+            .overlay(
+                SketchBorder(
+                    color: palette.ink.opacity(0.45),
+                    lineWidth: 1.0,
+                    wobble: 1.1,
+                    seed: 4.3
+                )
+            )
+            .rotationEffect(.degrees(3.6))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .offset(x: 2, y: 2)
+            .accessibilityHidden(true)
+    }
+
+    // MARK: 3. 桌面大号（.systemLarge · Grug 招牌留白多图照片与涂鸦大组件）
 
     private var largeWidgetView: some View {
-        let photoImage = entry.showsDoodle ? loadPhotoImage() : nil
+        let photoItems = entry.showsDoodle ? loadPhotoItems() : []
         let doodleImage = entry.showsDoodle ? loadDoodleImage() : nil
         let photoTilt = Self.polaroidTiltDegrees(for: entry.dayNumber)
 
@@ -708,9 +817,9 @@ struct XiaoShiJiWidgetEntryView: View {
                 let stageHeight = max(124, innerHeight * 0.50)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    // 上半屏约 50% 大留白舞台：支持拍立得照片、单色涂鸦、二者拼贴或手绘叠石
+                    // 上半屏约 50% 大留白舞台：支持多张拍立得照片拼贴、单色涂鸦、二者叠合或手绘叠石
                     largeArtStage(
-                        photo: photoImage,
+                        photos: photoItems,
                         doodle: doodleImage,
                         stageWidth: innerWidth,
                         stageHeight: stageHeight,
@@ -762,14 +871,66 @@ struct XiaoShiJiWidgetEntryView: View {
 
     @ViewBuilder
     private func largeArtStage(
-        photo: Image?,
+        photos: [LoadedWidgetPhoto],
         doodle: Image?,
         stageWidth: CGFloat,
         stageHeight: CGFloat,
         photoTilt: Double
     ) -> some View {
-        if let photo, let doodle {
-            // 既有照片又有涂鸦：微倾手绘拍立得照片 + 右侧错落单色涂鸦拼贴
+        if photos.count >= 2 {
+            // 多张照片（2–4 张）：散落态尽量还原画布坐标与倾角，堆叠态自然扇形摊开让每张都清晰可见；若有涂鸦则同台叠墨
+            let visible = Array(photos.suffix(AppGroup.maxWidgetPhotosPerDay))
+            let isScattered = visible.contains(where: { $0.slot.isScattered })
+            let cardSize = Self.largeMultiCardSize(count: visible.count, stageWidth: stageWidth, stageHeight: stageHeight)
+            let overflowCount = max(0, entry.totalPhotoCount - visible.count)
+
+            ZStack {
+                ForEach(Array(visible.enumerated()), id: \.offset) { idx, item in
+                    let placement = Self.largeMultiPlacement(
+                        slot: item.slot,
+                        index: idx,
+                        count: visible.count,
+                        isScattered: isScattered,
+                        cardSize: cardSize,
+                        stageWidth: stageWidth,
+                        stageHeight: stageHeight
+                    )
+                    WidgetPolaroidPhoto(
+                        image: item.image,
+                        palette: palette,
+                        dayNumber: entry.dayNumber,
+                        width: cardSize.width,
+                        height: cardSize.height,
+                        tiltDegrees: placement.tilt,
+                        isCompact: visible.count >= 4,
+                        seedOffset: idx + 1,
+                        showTape: visible.count <= 3 || idx == visible.count - 1
+                    )
+                    .offset(x: placement.dx, y: placement.dy)
+                }
+
+                if let doodle {
+                    doodle
+                        .renderingMode(.template)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .foregroundStyle(palette.ink.opacity(0.90))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .accessibilityHidden(true)
+                }
+
+                if overflowCount > 0 {
+                    widgetOverflowBadge(extraCount: overflowCount)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(.trailing, 4)
+                        .padding(.bottom, 2)
+                }
+            }
+            .padding(.top, 4)
+        } else if let photo = photos.first?.image, let doodle {
+            // 既有单张照片又有涂鸦：微倾手绘拍立得照片 + 右侧错落单色涂鸦拼贴
             let cardW = min(max(96, stageWidth * 0.45), max(96, stageHeight * 0.86))
             let cardH = min(max(100, stageHeight * 0.86), cardW * 1.06)
 
@@ -798,8 +959,8 @@ struct XiaoShiJiWidgetEntryView: View {
                     .accessibilityHidden(true)
             }
             .padding(.top, 4)
-        } else if let photo {
-            // 仅有照片：宽敞居中手绘拍立得照片 + 顶部半透明和纸胶带 + 右侧当日手绘小印记
+        } else if let photo = photos.first?.image {
+            // 仅有单张照片：宽敞居中手绘拍立得照片 + 顶部半透明和纸胶带 + 右侧当日手绘小印记
             let cardW = min(max(118, stageWidth * 0.56), max(118, stageHeight * 1.06))
             let cardH = min(max(112, stageHeight * 0.86), cardW * 0.96)
 
@@ -843,6 +1004,28 @@ struct XiaoShiJiWidgetEntryView: View {
             // 均无：新版手绘叠石 + 当日随机手绘小图标
             WidgetLargeEmptyStage(ink: palette.ink, dayNumber: entry.dayNumber)
         }
+    }
+
+    private func widgetOverflowBadge(extraCount: Int) -> some View {
+        Text("+\(extraCount)")
+            .font(GrugFont.micro)
+            .foregroundStyle(palette.ink.opacity(0.88))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                SketchFrame(wobble: 1.1, seed: 6.1)
+                    .fill(palette.background.opacity(0.92))
+            )
+            .overlay(
+                SketchBorder(
+                    color: palette.ink.opacity(0.42),
+                    lineWidth: 1.0,
+                    wobble: 1.1,
+                    seed: 6.1
+                )
+            )
+            .rotationEffect(.degrees(-2.4))
+            .accessibilityHidden(true)
     }
 
     // MARK: 4. 锁屏矩形（.accessoryRectangular）
@@ -908,7 +1091,12 @@ struct XiaoShiJiWidgetEntryView: View {
         .containerBackground(.clear, for: .widget)
     }
 
-    // MARK: 复用读取
+    // MARK: 复用读取与多图排布计算
+
+    private struct LoadedWidgetPhoto {
+        let slot: WidgetPhotoSlot
+        let image: Image
+    }
 
     private func loadDoodleImage() -> Image? {
         guard let path = entry.doodlePath,
@@ -918,12 +1106,15 @@ struct XiaoShiJiWidgetEntryView: View {
         return Image(uiImage: uiImage)
     }
 
-    private func loadPhotoImage() -> Image? {
-        guard let path = entry.photoPath,
-              let uiImage = UIImage(contentsOfFile: path) else {
-            return nil
+    private func loadPhotoItems() -> [LoadedWidgetPhoto] {
+        var result: [LoadedWidgetPhoto] = []
+        result.reserveCapacity(entry.photoSlots.count)
+        for slot in entry.photoSlots {
+            if let uiImage = UIImage(contentsOfFile: slot.path) {
+                result.append(LoadedWidgetPhoto(slot: slot, image: Image(uiImage: uiImage)))
+            }
         }
-        return Image(uiImage: uiImage)
+        return result
     }
 
     /// 确定性拍立得微倾角（±1.2° ... ±3.0°），保证每次刷新画面稳定自然。
@@ -931,6 +1122,88 @@ struct XiaoShiJiWidgetEntryView: View {
         let base = GrugDailyDoodleKind.tiltDegrees(forDayNumber: dayNumber &+ 19)
         let scaled = (base / 6.0) * 3.0
         return abs(scaled) < 1.2 ? (scaled >= 0 ? 1.8 : -1.8) : scaled
+    }
+
+    /// 中号组件右侧舞台（2–3 张）扇形摊开偏移与倾角。
+    private static func mediumFanTransform(index: Int, count: Int) -> (dx: CGFloat, dy: CGFloat, tilt: Double) {
+        if count <= 2 {
+            switch index {
+            case 0: return (-12, 4, -10.5)
+            default: return (10, -3, 6.5)
+            }
+        }
+        switch index {
+        case 0: return (-18, 5, -13.5)
+        case 1: return (17, 4, 12.0)
+        default: return (0, -4, -2.0)
+        }
+    }
+
+    /// 大号组件多图拍立得单卡尺寸（2/3/4 张分别自适应缩放，保证全员完整可见）。
+    private static func largeMultiCardSize(
+        count: Int,
+        stageWidth: CGFloat,
+        stageHeight: CGFloat
+    ) -> CGSize {
+        let widthRatio: CGFloat
+        let heightRatio: CGFloat
+        switch count {
+        case 2:
+            widthRatio = 0.44
+            heightRatio = 0.78
+        case 3:
+            widthRatio = 0.34
+            heightRatio = 0.74
+        default:
+            widthRatio = 0.29
+            heightRatio = 0.68
+        }
+        let cardW = min(max(62, stageWidth * widthRatio), max(62, stageHeight * heightRatio))
+        let cardH = min(max(66, stageHeight * 0.86), cardW * 1.06)
+        return CGSize(width: cardW, height: cardH)
+    }
+
+    /// 大号组件多图排布：散落态映射画布归一化坐标，堆叠态按 2/3/4 张自然扇形摊开。
+    private static func largeMultiPlacement(
+        slot: WidgetPhotoSlot,
+        index: Int,
+        count: Int,
+        isScattered: Bool,
+        cardSize: CGSize,
+        stageWidth: CGFloat,
+        stageHeight: CGFloat
+    ) -> (dx: CGFloat, dy: CGFloat, tilt: Double) {
+        if isScattered {
+            let maxOffsetX = max(12, (stageWidth - cardSize.width) * 0.46)
+            let maxOffsetY = max(8, (stageHeight - cardSize.height) * 0.42)
+            let clampedX = min(1.0, max(-1.0, CGFloat(slot.normX) / 0.42))
+            let clampedY = min(1.0, max(-1.0, CGFloat(slot.normY) / 0.42))
+            let rawTilt = min(18.0, max(-18.0, slot.angle))
+            let fallbackTilts: [Double] = [-8.5, 7.2, -3.4, 9.0]
+            let tilt = abs(rawTilt) < 0.8 ? fallbackTilts[index % fallbackTilts.count] : rawTilt
+            return (clampedX * maxOffsetX, clampedY * maxOffsetY, tilt)
+        }
+
+        switch count {
+        case 2:
+            switch index {
+            case 0: return (-cardSize.width * 0.44, 4, -9.5)
+            default: return (cardSize.width * 0.44, -3, 7.5)
+            }
+        case 3:
+            switch index {
+            case 0: return (-cardSize.width * 0.76, 6, -11.0)
+            case 1: return (cardSize.width * 0.76, 4, 10.0)
+            default: return (0, -6, -2.0)
+            }
+        default:
+            switch index {
+            case 0: return (-cardSize.width * 1.00, 7, -12.0)
+            case 1: return (-cardSize.width * 0.34, -7, -3.5)
+            case 2: return (cardSize.width * 0.35, 7, 5.0)
+            default: return (cardSize.width * 1.00, -4, 11.0)
+            }
+        }
     }
 }
 
@@ -948,7 +1221,7 @@ struct XiaoShiJiWidget: Widget {
             XiaoShiJiWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("今日小石")
-        .description("桌面与锁屏看一眼今天这一句，支持 10 套纸色独立搭配，中号与大号还能摆出你的当日照片与涂鸦。")
+        .description("桌面与锁屏看一眼今天这一句，支持 10 套纸色独立搭配，中号与大号还能摆出你的当日多张照片与涂鸦。")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
@@ -974,7 +1247,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .lavender,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: true
     )
     WisdomEntry(
@@ -985,7 +1259,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/28",
         surface: .sunlit,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: true
     )
 }
@@ -1001,7 +1276,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .forest,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: true
     )
     WisdomEntry(
@@ -1012,7 +1288,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/28",
         surface: .dusk,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: false
     )
 }
@@ -1028,7 +1305,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .paper,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: true
     )
     WisdomEntry(
@@ -1039,7 +1317,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/28",
         surface: .lavender,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: true
     )
 }
@@ -1055,7 +1334,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .system,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: false
     )
 }
@@ -1071,7 +1351,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .system,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: false
     )
 }
@@ -1087,7 +1368,8 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .system,
         doodlePath: nil,
-        photoPath: nil,
+        photoSlots: [],
+        totalPhotoCount: 0,
         showsDoodle: false
     )
 }

@@ -164,6 +164,8 @@ public enum JournalPhotoStore {
         } catch {
             // 排布写盘失败不影响主照片读写流程
         }
+
+        WidgetPhotoCache.syncLayout(placements: sanitized, dayNumber: dayNumber)
     }
 
     // MARK: - 内部工具
@@ -259,50 +261,225 @@ public enum JournalPhotoStore {
     }
 }
 
-// MARK: - 桌面小组件轻量照片缓存
+// MARK: - 桌面小组件轻量多图缓存
 
-/// 将某天手帐照片降采样为轻量 JPEG（最长边 ≤ 480px、体积 < 80KB）写入 App Group，
-/// 供桌面中号与大号小组件安全低内存展示（避免触发 WidgetKit 内存上限）。
+/// 将某天最多 4 张手帐照片降采样为轻量 JPEG（最长边 ≤ 340px、单张 ≤ 45KB）并连同画布排布清单写入 App Group，
+/// 供桌面中号与大号小组件安全低内存展示多图拼贴（避免触发 WidgetKit 内存上限）。
 @MainActor
 public enum WidgetPhotoCache {
 
-    private static let maxLongSide: CGFloat = 480
-    private static let preferredJPEGQuality: CGFloat = 0.80
-    private static let maxFileBytes: Int = 80 * 1024
+    private static let maxLongSide: CGFloat = 340
+    private static let preferredJPEGQuality: CGFloat = 0.78
+    private static let maxFileBytes: Int = 45 * 1024
     private static let maxRetainedDays: Int = 7
 
-    /// 将某天最新的照片（首张有效照片的高质缩略图，最长边 ≤ 480px JPEG）写入 App Group 共享目录并刷新小组件时间线；无照片时删除缓存文件。
+    /// 将某天最多 4 张有效照片写入 App Group 共享目录并写入排布清单，随后刷新小组件时间线；无照片时删除缓存文件。
     public static func sync(filenames: [String], dayNumber: Int) {
-        guard let url = AppGroup.widgetPhotoURL(dayNumber: dayNumber) else {
+        guard let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber) else {
             reloadWidgets()
             return
         }
 
         let fm = FileManager.default
-        guard let coverImage = firstAvailableImage(from: filenames, dayNumber: dayNumber),
-              let thumbnail = JournalPhotoStore.downsampleIfNeeded(coverImage, maxLongSide: maxLongSide),
-              let jpegData = compressedJPEGData(for: thumbnail) else {
-            if fm.fileExists(atPath: url.path) {
-                try? fm.removeItem(at: url)
+        let dir = manifestURL.deletingLastPathComponent()
+
+        let placements = JournalPhotoStore.loadLayout(dayNumber: dayNumber)
+        let placementByName = Dictionary(
+            placements.map { ($0.filename, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+
+        var available: [(filename: String, image: UIImage)] = []
+        available.reserveCapacity(filenames.count)
+        for name in filenames {
+            if let image = JournalPhotoStore.loadImage(filename: name, dayNumber: dayNumber) {
+                available.append((filename: name, image: image))
+            }
+        }
+
+        guard !available.isEmpty else {
+            removeCachedDayFiles(dayNumber: dayNumber, in: dir)
+            reloadWidgets()
+            return
+        }
+
+        let totalCount = available.count
+        let orderedBottomToTop = orderForWidget(available, placements: placementByName)
+        let selected = Array(orderedBottomToTop.suffix(AppGroup.maxWidgetPhotosPerDay))
+        let scatteredFlag = computeIsScattered(
+            filenames: selected.map(\.filename),
+            placements: placementByName
+        )
+
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        var manifestItems: [WidgetPhotoSlotMeta] = []
+        manifestItems.reserveCapacity(selected.count)
+
+        for (index, item) in selected.enumerated() {
+            guard let targetURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: index),
+                  let thumbnail = JournalPhotoStore.downsampleIfNeeded(item.image, maxLongSide: maxLongSide),
+                  let jpegData = compressedJPEGData(for: thumbnail) else {
+                continue
+            }
+            try? jpegData.write(to: targetURL, options: .atomic)
+            let placement = placementByName[item.filename]
+            let slotIndex = manifestItems.count
+            if slotIndex != index, let compactURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: slotIndex) {
+                try? jpegData.write(to: compactURL, options: .atomic)
+                try? fm.removeItem(at: targetURL)
+            }
+            manifestItems.append(
+                WidgetPhotoSlotMeta(
+                    index: slotIndex,
+                    filename: item.filename,
+                    normX: placement?.normX ?? 0,
+                    normY: placement?.normY ?? 0,
+                    angle: placement?.angle ?? 0,
+                    isScattered: scatteredFlag
+                )
+            )
+        }
+
+        // 清理多余索引槽位与旧版单图文件
+        for staleIndex in manifestItems.count..<AppGroup.maxWidgetPhotosPerDay {
+            if let staleURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: staleIndex),
+               fm.fileExists(atPath: staleURL.path) {
+                try? fm.removeItem(at: staleURL)
+            }
+        }
+        if let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
+           fm.fileExists(atPath: legacyURL.path) {
+            try? fm.removeItem(at: legacyURL)
+        }
+
+        guard !manifestItems.isEmpty else {
+            if fm.fileExists(atPath: manifestURL.path) {
+                try? fm.removeItem(at: manifestURL)
             }
             reloadWidgets()
             return
         }
 
-        let dir = url.deletingLastPathComponent()
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? jpegData.write(to: url, options: .atomic)
-        pruneOldFiles(in: dir, keeping: url.lastPathComponent)
+        let manifest = WidgetPhotoManifest(totalCount: totalCount, items: manifestItems)
+        writeManifest(manifest, to: manifestURL)
+        pruneOldDays(in: dir, keepingDayNumber: dayNumber)
         reloadWidgets()
     }
 
-    private static func firstAvailableImage(from filenames: [String], dayNumber: Int) -> UIImage? {
-        for name in filenames {
-            if let image = JournalPhotoStore.loadImage(filename: name, dayNumber: dayNumber) {
-                return image
+    /// 当用户在画布上拖拽、快滑散落、磁吸或收拢照片后，仅轻量更新排布清单（不重新压缩图片）并刷新小组件。
+    public static func syncLayout(placements: [PhotoCanvasPlacement], dayNumber: Int) {
+        guard let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber),
+              let existingData = try? Data(contentsOf: manifestURL),
+              let existingManifest = try? JSONDecoder().decode(WidgetPhotoManifest.self, from: existingData),
+              !existingManifest.items.isEmpty else {
+            return
+        }
+
+        let placementByName = Dictionary(
+            placements.map { ($0.filename, $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+
+        let trackedNames = existingManifest.items.compactMap(\.filename)
+        guard !trackedNames.isEmpty else { return }
+
+        let scatteredFlag = computeIsScattered(filenames: trackedNames, placements: placementByName)
+        let updatedItems: [WidgetPhotoSlotMeta] = existingManifest.items
+            .map { item -> (meta: WidgetPhotoSlotMeta, zOrder: Int) in
+                guard let name = item.filename, let p = placementByName[name] else {
+                    return (item, item.index)
+                }
+                let updated = WidgetPhotoSlotMeta(
+                    index: item.index,
+                    filename: name,
+                    normX: p.normX,
+                    normY: p.normY,
+                    angle: p.angle,
+                    isScattered: scatteredFlag
+                )
+                return (updated, p.zOrder)
+            }
+            .sorted { lhs, rhs in
+                if lhs.zOrder != rhs.zOrder {
+                    return lhs.zOrder < rhs.zOrder
+                }
+                return lhs.meta.index < rhs.meta.index
+            }
+            .map(\.meta)
+
+        let nextManifest = WidgetPhotoManifest(
+            totalCount: max(existingManifest.totalCount, updatedItems.count),
+            items: updatedItems
+        )
+        guard nextManifest != existingManifest else { return }
+
+        writeManifest(nextManifest, to: manifestURL)
+        reloadWidgets()
+    }
+
+    private static func orderForWidget(
+        _ available: [(filename: String, image: UIImage)],
+        placements: [String: PhotoCanvasPlacement]
+    ) -> [(filename: String, image: UIImage)] {
+        if available.contains(where: { placements[$0.filename] != nil }) {
+            return available.enumerated()
+                .sorted { lhs, rhs in
+                    let lz = placements[lhs.element.filename]?.zOrder ?? (available.count - lhs.offset)
+                    let rz = placements[rhs.element.filename]?.zOrder ?? (available.count - rhs.offset)
+                    if lz != rz { return lz < rz }
+                    return lhs.offset > rhs.offset
+                }
+                .map(\.element)
+        }
+        // `filenames` 默认新图在前，反转为从底到顶的渲染顺序
+        return Array(available.reversed())
+    }
+
+    private static func computeIsScattered(
+        filenames: [String],
+        placements: [String: PhotoCanvasPlacement]
+    ) -> Bool {
+        let matched = filenames.compactMap { placements[$0] }
+        guard matched.count >= 2 else { return false }
+        let distinctGroups = Set(matched.map(\.stackGroupID))
+        if distinctGroups.count > 1 {
+            return true
+        }
+        for i in 0..<matched.count {
+            for j in (i + 1)..<matched.count {
+                let dist = hypot(matched[i].normX - matched[j].normX, matched[i].normY - matched[j].normY)
+                if dist > 0.06 {
+                    return true
+                }
             }
         }
-        return nil
+        return false
+    }
+
+    private static func writeManifest(_ manifest: WidgetPhotoManifest, to url: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(manifest) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private static func removeCachedDayFiles(dayNumber: Int, in dir: URL) {
+        let fm = FileManager.default
+        if let legacyURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
+           fm.fileExists(atPath: legacyURL.path) {
+            try? fm.removeItem(at: legacyURL)
+        }
+        if let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber),
+           fm.fileExists(atPath: manifestURL.path) {
+            try? fm.removeItem(at: manifestURL)
+        }
+        for idx in 0..<AppGroup.maxWidgetPhotosPerDay {
+            if let indexedURL = AppGroup.widgetPhotoURL(dayNumber: dayNumber, index: idx),
+               fm.fileExists(atPath: indexedURL.path) {
+                try? fm.removeItem(at: indexedURL)
+            }
+        }
     }
 
     private static func compressedJPEGData(for image: UIImage) -> Data? {
@@ -310,17 +487,17 @@ public enum WidgetPhotoCache {
            primary.count <= maxFileBytes {
             return primary
         }
-        let fallbacks: [CGFloat] = [0.68, 0.56, 0.45]
+        let fallbacks: [CGFloat] = [0.66, 0.54, 0.44]
         for quality in fallbacks {
             if let candidate = image.jpegData(compressionQuality: quality),
                candidate.count <= maxFileBytes {
                 return candidate
             }
         }
-        return image.jpegData(compressionQuality: 0.45)
+        return image.jpegData(compressionQuality: 0.42)
     }
 
-    private static func pruneOldFiles(in dir: URL, keeping currentName: String) {
+    private static func pruneOldDays(in dir: URL, keepingDayNumber currentDay: Int) {
         let fm = FileManager.default
         guard let files = try? fm.contentsOfDirectory(
             at: dir,
@@ -328,19 +505,43 @@ public enum WidgetPhotoCache {
             options: [.skipsHiddenFiles]
         ) else { return }
 
-        let others = files
-            .filter { $0.lastPathComponent != currentName }
-            .sorted { lhs, rhs in
-                let lhsDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let rhsDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return lhsDate > rhsDate
+        var filesByDay: [Int: (latestMod: Date, urls: [URL])] = [:]
+        for url in files {
+            guard let dayNum = extractDayNumber(fromFilename: url.lastPathComponent) else { continue }
+            let modDate = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            var entry = filesByDay[dayNum] ?? (modDate, [])
+            if modDate > entry.latestMod {
+                entry.latestMod = modDate
             }
+            entry.urls.append(url)
+            filesByDay[dayNum] = entry
+        }
 
-        if others.count > maxRetainedDays {
-            for stale in others.dropFirst(maxRetainedDays) {
-                try? fm.removeItem(at: stale)
+        let otherDays = filesByDay
+            .filter { $0.key != currentDay }
+            .sorted { $0.value.latestMod > $1.value.latestMod }
+
+        if otherDays.count > maxRetainedDays {
+            for (_, bucket) in otherDays.dropFirst(maxRetainedDays) {
+                for stale in bucket.urls {
+                    try? fm.removeItem(at: stale)
+                }
             }
         }
+    }
+
+    private static func extractDayNumber(fromFilename name: String) -> Int? {
+        guard name.hasPrefix("day-") else { return nil }
+        let rest = name.dropFirst(4)
+        var digits = ""
+        for ch in rest {
+            if ch.isNumber {
+                digits.append(ch)
+            } else {
+                break
+            }
+        }
+        return Int(digits)
     }
 
     private static func reloadWidgets() {

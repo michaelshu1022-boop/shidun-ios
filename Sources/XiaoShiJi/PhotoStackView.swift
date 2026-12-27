@@ -349,22 +349,33 @@ public struct PhotoStackView: View {
                 .frame(width: stageSize.width, height: stageSize.height)
                 .coordinateSpace(NamedCoordinateSpace.named(Self.stageCoordinateSpaceName))
                 .compositingGroup()
+                .scaleEffect(isInteractive ? 1.0 : 0.978)
                 .opacity(isInteractive ? 1.0 : 0.86)
                 .allowsHitTesting(isInteractive)
 
-                // 角落极简手绘微操作按钮（涂鸦态柔和隐藏不打扰，摆图态悬浮在右下角）
+                // 角落极简手绘微操作按钮（涂鸦态柔和缩放淡隐不打扰，摆图态弹性浮现）
                 if isInteractive {
                     cornerMicroControls
                         .padding(.trailing, 4)
                         .padding(.bottom, 2)
                         .opacity(activeDrag == nil ? 1.0 : 0.35)
                         .allowsHitTesting(activeDrag == nil)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92)))
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .asymmetric(
+                                    insertion: .move(edge: .bottom)
+                                        .combined(with: .opacity)
+                                        .combined(with: .scale(scale: 0.90, anchor: .bottomTrailing)),
+                                    removal: .opacity
+                                        .combined(with: .scale(scale: 0.92, anchor: .bottomTrailing))
+                                )
+                        )
                 }
             }
             .frame(width: stageSize.width, height: stageSize.height)
             .animation(
-                reduceMotion ? .easeInOut(duration: 0.14) : .easeInOut(duration: 0.28),
+                reduceMotion ? .easeInOut(duration: 0.16) : .spring(response: 0.44, dampingFraction: 0.76),
                 value: isInteractive
             )
         }
@@ -382,25 +393,29 @@ public struct PhotoStackView: View {
                     gatherAllToCenterStack()
                 } label: {
                     HStack(spacing: 4) {
-                        GrugIcon(.sparkle, size: 11.5, lineWidth: 1.55)
+                        GrugIcon(.sparkle, size: 12, lineWidth: 1.6)
                         Text("收拢")
                             .grugText(.micro)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     .foregroundStyle(palette.ink)
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .frame(minHeight: 30)
+                    .frame(minHeight: 32)
                     .background(
-                        SketchFrame(wobble: 1.15, seed: 4.3)
-                            .fill(palette.card.opacity(0.84))
+                        SketchFrame(wobble: 1.6, seed: 4.3)
+                            .fill(palette.card.opacity(0.90))
                     )
                     .overlay(
-                        SketchFrame(wobble: 1.15, seed: 4.3)
-                            .stroke(
-                                palette.seal.opacity(0.45),
-                                style: StrokeStyle(lineWidth: 1.15, lineCap: .round, lineJoin: .round)
-                            )
+                        SketchBorder(
+                            color: palette.seal.opacity(0.62),
+                            lineWidth: 1.35,
+                            wobble: 1.6,
+                            seed: 4.3
+                        )
                     )
+                    .rotationEffect(.degrees(-1.2))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.grugPress)
@@ -416,32 +431,36 @@ public struct PhotoStackView: View {
                 }
             } label: {
                 HStack(spacing: 4) {
-                    GrugIcon(.search, size: 11.5, lineWidth: 1.55)
+                    GrugIcon(.photo, size: 13, lineWidth: 1.55)
                     Text("\(filenames.count)张")
                         .font(GrugFont.fixed(size: 11))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                .foregroundStyle(palette.soft)
-                .padding(.horizontal, 8)
+                .foregroundStyle(palette.ink.opacity(0.84))
+                .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .frame(minHeight: 30)
+                .frame(minHeight: 32)
                 .background(
-                    SketchFrame(wobble: 1.1, seed: 6.7)
-                        .fill(palette.card.opacity(0.76))
+                    SketchFrame(wobble: 1.55, seed: 6.7)
+                        .fill(palette.card.opacity(0.86))
                 )
                 .overlay(
-                    SketchFrame(wobble: 1.1, seed: 6.7)
-                        .stroke(
-                            palette.ink.opacity(0.24),
-                            style: StrokeStyle(lineWidth: 1.1, lineCap: .round, lineJoin: .round)
-                        )
+                    SketchBorder(
+                        color: palette.ink.opacity(0.36),
+                        lineWidth: 1.3,
+                        wobble: 1.55,
+                        seed: 6.7
+                    )
                 )
+                .rotationEffect(.degrees(1.1))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.grugPress)
             .accessibilityLabel("全屏查看与管理今日照片")
         }
         .animation(
-            reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.34, dampingFraction: 0.74),
+            reduceMotion ? .easeInOut(duration: 0.14) : .spring(response: 0.36, dampingFraction: 0.72),
             value: showsGatherButton
         )
     }

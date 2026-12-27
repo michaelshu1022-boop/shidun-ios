@@ -191,6 +191,7 @@ struct DoodlePad: View {
                     )
                     .padding(2.5)
                     .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -204,9 +205,9 @@ struct DoodlePad: View {
                                     : .asymmetric(
                                         insertion: .move(edge: .bottom)
                                             .combined(with: .opacity)
-                                            .combined(with: .scale(scale: 0.94, anchor: .bottomTrailing)),
+                                            .combined(with: .scale(scale: 0.92, anchor: .bottomTrailing)),
                                         removal: .opacity
-                                            .combined(with: .scale(scale: 0.95, anchor: .bottomTrailing))
+                                            .combined(with: .scale(scale: 0.94, anchor: .bottomTrailing))
                                     )
                             )
                     }
@@ -215,6 +216,17 @@ struct DoodlePad: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.bottom, 4)
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .move(edge: .bottom)
+                                .combined(with: .opacity)
+                                .combined(with: .scale(scale: 0.88, anchor: .bottomTrailing)),
+                            removal: .opacity
+                                .combined(with: .scale(scale: 0.90, anchor: .bottomTrailing))
+                        )
+                )
             }
         }
     }

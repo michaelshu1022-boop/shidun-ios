@@ -39,6 +39,7 @@ struct DoodleCanvas: UIViewRepresentable {
         canvas.bouncesZoom = false
         canvas.showsHorizontalScrollIndicator = false
         canvas.showsVerticalScrollIndicator = false
+        canvas.overrideUserInterfaceStyle = .light
         lockCoordinateSpace(of: canvas)
         canvas.drawingPolicy = .anyInput
         canvas.delegate = context.coordinator
@@ -46,8 +47,13 @@ struct DoodleCanvas: UIViewRepresentable {
         applyTool(to: canvas)
 
         context.coordinator.isApplyingExternalUpdate = true
-        canvas.drawing = initialDrawing
+        let initialResult = recolorAdaptiveStrokesIfNeeded(
+            in: initialDrawing,
+            targetColor: DoodleInk.warmInk.uiColor(for: palette)
+        )
+        canvas.drawing = initialResult.drawing
         context.coordinator.lastAppliedRevision = revision
+        context.coordinator.lastAppliedInkHex = palette.inkHex
         context.coordinator.isApplyingExternalUpdate = false
         lockCoordinateSpace(of: canvas)
 
@@ -60,12 +66,42 @@ struct DoodleCanvas: UIViewRepresentable {
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         context.coordinator.parent = self
+        // 锁定 .light，避免 PencilKit 在深色纸面下擅自对自定义墨色做二次明暗反转
+        if canvas.overrideUserInterfaceStyle != .light {
+            canvas.overrideUserInterfaceStyle = .light
+        }
 
-        if context.coordinator.lastAppliedRevision != revision {
+        let inkChanged = context.coordinator.lastAppliedInkHex != palette.inkHex
+        let revisionChanged = context.coordinator.lastAppliedRevision != revision
+
+        if revisionChanged {
             context.coordinator.isApplyingExternalUpdate = true
-            canvas.drawing = initialDrawing
+            let result = recolorAdaptiveStrokesIfNeeded(
+                in: initialDrawing,
+                targetColor: DoodleInk.warmInk.uiColor(for: palette)
+            )
+            canvas.drawing = result.drawing
             context.coordinator.lastAppliedRevision = revision
+            context.coordinator.lastAppliedInkHex = palette.inkHex
             context.coordinator.isApplyingExternalUpdate = false
+        } else if inkChanged {
+            // 涂鸦态中途切换纸面主题（如夜海橙 → 随系统暖白）：立刻将画布中已有的「随纸墨」笔画重染为新纸面主墨色，
+            // 避免旧主题颜色滞留在画布上直到点「确定」才变正常。
+            let result = recolorAdaptiveStrokesIfNeeded(
+                in: canvas.drawing,
+                targetColor: DoodleInk.warmInk.uiColor(for: palette)
+            )
+            context.coordinator.lastAppliedInkHex = palette.inkHex
+            if result.didChange {
+                context.coordinator.isApplyingExternalUpdate = true
+                canvas.drawing = result.drawing
+                context.coordinator.isApplyingExternalUpdate = false
+                let updatedDrawing = result.drawing
+                let changeHandler = onDrawingChanged
+                Task { @MainActor in
+                    changeHandler(updatedDrawing)
+                }
+            }
         }
 
         lockCoordinateSpace(of: canvas)
@@ -108,6 +144,29 @@ struct DoodleCanvas: UIViewRepresentable {
         canvas.tool = tool.makePKTool(color: color, width: width)
     }
 
+    /// 将属于任意纸面主题「随纸墨」的笔画实时更新为当前纸面主墨色；用户主动挑选的彩墨笔画保留原色。
+    private func recolorAdaptiveStrokesIfNeeded(
+        in drawing: PKDrawing,
+        targetColor: UIColor
+    ) -> (drawing: PKDrawing, didChange: Bool) {
+        guard !drawing.strokes.isEmpty else { return (drawing, false) }
+        var changed = false
+        let updatedStrokes: [PKStroke] = drawing.strokes.map { stroke in
+            guard DoodleInk.isAdaptivePaperInkColor(stroke.ink.color) else {
+                return stroke
+            }
+            changed = true
+            let updatedInk = PKInk(stroke.ink.inkType, color: targetColor)
+            return PKStroke(
+                ink: updatedInk,
+                path: stroke.path,
+                transform: stroke.transform,
+                mask: stroke.mask
+            )
+        }
+        return changed ? (PKDrawing(strokes: updatedStrokes), true) : (drawing, false)
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
     }
@@ -116,6 +175,7 @@ struct DoodleCanvas: UIViewRepresentable {
     final class Coordinator: NSObject, PKCanvasViewDelegate {
         var parent: DoodleCanvas
         var lastAppliedRevision: Int = -1
+        var lastAppliedInkHex: UInt32?
         var isApplyingExternalUpdate = false
 
         init(parent: DoodleCanvas) {

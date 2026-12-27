@@ -151,4 +151,36 @@ public enum DoodleInk: String, CaseIterable, Identifiable, Sendable {
     }
 
     public var needsStrokeOnLight: Bool { self == .riceWhite }
+
+    /// 全部 10 套纸面（含随系统浅/深两态）的「随纸墨」主墨色集合，用于切换纸色时实时重染画布中既有随纸墨笔画。
+    public static let adaptivePaperInkHexes: [UInt32] = {
+        var hexes: [UInt32] = [0x24211D, 0xF0ECE2]
+        for surface in PaperSurface.allCases {
+            if !hexes.contains(surface.swatchInkHex) {
+                hexes.append(surface.swatchInkHex)
+            }
+        }
+        return hexes
+    }()
+
+    /// 判断某条笔画的墨色是否属于任意纸面的「随纸墨」（允许 PencilKit sRGB/P3 轻微量化误差）。
+    public static func isAdaptivePaperInkColor(_ color: UIColor) -> Bool {
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else {
+            return false
+        }
+        let tolerance: CGFloat = 0.08
+        for hex in adaptivePaperInkHexes {
+            let tr = CGFloat((hex >> 16) & 0xFF) / 255.0
+            let tg = CGFloat((hex >> 8) & 0xFF) / 255.0
+            let tb = CGFloat(hex & 0xFF) / 255.0
+            if abs(r - tr) <= tolerance && abs(g - tg) <= tolerance && abs(b - tb) <= tolerance {
+                return true
+            }
+        }
+        return false
+    }
 }

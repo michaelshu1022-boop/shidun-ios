@@ -131,7 +131,7 @@ struct RootView: View {
 
         switch target {
         case "calendar":
-            NotificationCenter.default.post(name: .openJournalCalendar, object: nil)
+            NotificationCenter.default.post(name: .jumpToToday, object: nil)
         default:
             NotificationCenter.default.post(name: .jumpToToday, object: nil)
         }
@@ -141,8 +141,6 @@ struct RootView: View {
 extension Notification.Name {
     /// 点击小组件或深链 `xiaoshiji://today` 回到今日手帐时发出。
     static let jumpToToday = Notification.Name("xiaoshiji.jumpToToday")
-    /// 点击日历小组件或深链 `xiaoshiji://calendar` 唤起手绘月历弹窗时发出。
-    static let openJournalCalendar = Notification.Name("xiaoshiji.openJournalCalendar")
 }
 
 #Preview {

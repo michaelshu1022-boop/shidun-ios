@@ -760,6 +760,48 @@ public struct SketchCardBackground: View {
     }
 }
 
+/// 手绘微颤圆：替代呆板几何 Circle，用于纸色色点、墨点与手绘小徽标。
+public struct SketchCircle: Shape, Sendable {
+    public let wobble: CGFloat
+    public let seed: CGFloat
+
+    public init(wobble: CGFloat = 1.4, seed: CGFloat = 0) {
+        self.wobble = wobble
+        self.seed = seed
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let side = min(rect.width, rect.height)
+        guard side > 2 else { return path }
+        let cx = rect.midX
+        let cy = rect.midY
+        let baseR = side * 0.5
+        let amp = min(wobble, side * 0.11)
+        let count = 12
+        var pts: [CGPoint] = []
+        pts.reserveCapacity(count)
+        for i in 0..<count {
+            let theta = (CGFloat(i) / CGFloat(count)) * .pi * 2
+            let wave = sin(theta * 2 + seed * 1.37) * 0.52 + cos(theta * 3 - seed * 2.11) * 0.48
+            let r = baseR + wave * amp
+            pts.append(CGPoint(x: cx + cos(theta) * r, y: cy + sin(theta) * r))
+        }
+        let firstMid = CGPoint(
+            x: (pts[count - 1].x + pts[0].x) * 0.5,
+            y: (pts[count - 1].y + pts[0].y) * 0.5
+        )
+        path.move(to: firstMid)
+        for i in 0..<count {
+            let next = pts[(i + 1) % count]
+            let mid = CGPoint(x: (pts[i].x + next.x) * 0.5, y: (pts[i].y + next.y) * 0.5)
+            path.addQuadCurve(to: mid, control: pts[i])
+        }
+        path.closeSubpath()
+        return path
+    }
+}
+
 /// 纸面的细颗粒：几粒几乎看不见的小点，给纸面一点「摸得到」的温度。
 public struct PaperGrain: View {
     public var color: Color

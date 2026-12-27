@@ -34,12 +34,68 @@ public enum AppGroup {
             .appendingPathComponent("day-\(dayNumber).png")
     }
 
-    /// 共享给桌面小组件展示的当日照片轻量 JPEG 路径（最长边 ≤ 480px，保证小组件低内存安全）。
+    /// 桌面小组件单日最多展示的照片张数（兼顾多图拼贴与 WidgetKit 低内存安全）。
+    public static let maxWidgetPhotosPerDay: Int = 4
+
+    /// 共享给桌面小组件展示的当日照片轻量 JPEG 路径（兼容旧版单图路径）。
     public static func widgetPhotoURL(dayNumber: Int) -> URL? {
         guard let base = containerURL else { return nil }
         return base
             .appendingPathComponent("WidgetPhotos", isDirectory: true)
             .appendingPathComponent("day-\(dayNumber).jpg")
+    }
+
+    /// 共享给桌面小组件展示的当日多图轻量 JPEG 路径（最长边 ≤ 340px，单张 ≤ 45KB）。
+    public static func widgetPhotoURL(dayNumber: Int, index: Int) -> URL? {
+        guard let base = containerURL else { return nil }
+        return base
+            .appendingPathComponent("WidgetPhotos", isDirectory: true)
+            .appendingPathComponent("day-\(dayNumber)-\(index).jpg")
+    }
+
+    /// 共享给桌面小组件的当日多图排布清单路径（记录总张数与每张照片的归一化位置/倾角/散落态）。
+    public static func widgetPhotoManifestURL(dayNumber: Int) -> URL? {
+        guard let base = containerURL else { return nil }
+        return base
+            .appendingPathComponent("WidgetPhotos", isDirectory: true)
+            .appendingPathComponent("day-\(dayNumber)-manifest.json")
+    }
+}
+
+/// 桌面小组件单张照片的轻量排布元数据（零 UIKit 依赖）。
+public struct WidgetPhotoSlotMeta: Codable, Hashable, Sendable {
+    public var index: Int
+    public var filename: String?
+    public var normX: Double
+    public var normY: Double
+    public var angle: Double
+    public var isScattered: Bool
+
+    public init(
+        index: Int,
+        filename: String? = nil,
+        normX: Double = 0,
+        normY: Double = 0,
+        angle: Double = 0,
+        isScattered: Bool = false
+    ) {
+        self.index = index
+        self.filename = filename
+        self.normX = normX
+        self.normY = normY
+        self.angle = angle
+        self.isScattered = isScattered
+    }
+}
+
+/// 桌面小组件单日多图排布清单（对应 `WidgetPhotos/day-<N>-manifest.json`）。
+public struct WidgetPhotoManifest: Codable, Hashable, Sendable {
+    public var totalCount: Int
+    public var items: [WidgetPhotoSlotMeta]
+
+    public init(totalCount: Int, items: [WidgetPhotoSlotMeta]) {
+        self.totalCount = totalCount
+        self.items = items
     }
 }
 
