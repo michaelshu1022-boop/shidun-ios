@@ -12,6 +12,9 @@
 
 import Foundation
 import UIKit
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
 
 /// 单张拍立得照片在每日手帐物理画布上的归一化排布状态。
 public struct PhotoCanvasPlacement: Codable, Hashable, Sendable {
@@ -226,7 +229,7 @@ public enum JournalPhotoStore {
         "day-\(dayNumber)/\(filename)" as NSString
     }
 
-    private static func downsampleIfNeeded(_ image: UIImage, maxLongSide: CGFloat) -> UIImage? {
+    fileprivate static func downsampleIfNeeded(_ image: UIImage, maxLongSide: CGFloat) -> UIImage? {
         let pixelWidth = image.size.width * image.scale
         let pixelHeight = image.size.height * image.scale
         guard pixelWidth > 0, pixelHeight > 0 else { return nil }
@@ -253,5 +256,96 @@ public enum JournalPhotoStore {
             context.fill(CGRect(origin: .zero, size: targetSize))
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
+    }
+}
+
+// MARK: - 桌面小组件轻量照片缓存
+
+/// 将某天手帐照片降采样为轻量 JPEG（最长边 ≤ 480px、体积 < 80KB）写入 App Group，
+/// 供桌面中号与大号小组件安全低内存展示（避免触发 WidgetKit 内存上限）。
+@MainActor
+public enum WidgetPhotoCache {
+
+    private static let maxLongSide: CGFloat = 480
+    private static let preferredJPEGQuality: CGFloat = 0.80
+    private static let maxFileBytes: Int = 80 * 1024
+    private static let maxRetainedDays: Int = 7
+
+    /// 将某天最新的照片（首张有效照片的高质缩略图，最长边 ≤ 480px JPEG）写入 App Group 共享目录并刷新小组件时间线；无照片时删除缓存文件。
+    public static func sync(filenames: [String], dayNumber: Int) {
+        guard let url = AppGroup.widgetPhotoURL(dayNumber: dayNumber) else {
+            reloadWidgets()
+            return
+        }
+
+        let fm = FileManager.default
+        guard let coverImage = firstAvailableImage(from: filenames, dayNumber: dayNumber),
+              let thumbnail = JournalPhotoStore.downsampleIfNeeded(coverImage, maxLongSide: maxLongSide),
+              let jpegData = compressedJPEGData(for: thumbnail) else {
+            if fm.fileExists(atPath: url.path) {
+                try? fm.removeItem(at: url)
+            }
+            reloadWidgets()
+            return
+        }
+
+        let dir = url.deletingLastPathComponent()
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? jpegData.write(to: url, options: .atomic)
+        pruneOldFiles(in: dir, keeping: url.lastPathComponent)
+        reloadWidgets()
+    }
+
+    private static func firstAvailableImage(from filenames: [String], dayNumber: Int) -> UIImage? {
+        for name in filenames {
+            if let image = JournalPhotoStore.loadImage(filename: name, dayNumber: dayNumber) {
+                return image
+            }
+        }
+        return nil
+    }
+
+    private static func compressedJPEGData(for image: UIImage) -> Data? {
+        if let primary = image.jpegData(compressionQuality: preferredJPEGQuality),
+           primary.count <= maxFileBytes {
+            return primary
+        }
+        let fallbacks: [CGFloat] = [0.68, 0.56, 0.45]
+        for quality in fallbacks {
+            if let candidate = image.jpegData(compressionQuality: quality),
+               candidate.count <= maxFileBytes {
+                return candidate
+            }
+        }
+        return image.jpegData(compressionQuality: 0.45)
+    }
+
+    private static func pruneOldFiles(in dir: URL, keeping currentName: String) {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        let others = files
+            .filter { $0.lastPathComponent != currentName }
+            .sorted { lhs, rhs in
+                let lhsDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let rhsDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return lhsDate > rhsDate
+            }
+
+        if others.count > maxRetainedDays {
+            for stale in others.dropFirst(maxRetainedDays) {
+                try? fm.removeItem(at: stale)
+            }
+        }
+    }
+
+    private static func reloadWidgets() {
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadAllTimelines()
+        #endif
     }
 }

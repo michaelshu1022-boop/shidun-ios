@@ -20,6 +20,20 @@
                ReferencedContainer = "container:XiaoShiJi.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5501858523C38AC5900075EE"
+               BuildableName = "XiaoShiJiWidget.appex"
+               BlueprintName = "XiaoShiJiWidget"
+               ReferencedContainer = "container:XiaoShiJi.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction

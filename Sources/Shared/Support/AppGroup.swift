@@ -33,6 +33,14 @@ public enum AppGroup {
             .appendingPathComponent("WidgetDoodles", isDirectory: true)
             .appendingPathComponent("day-\(dayNumber).png")
     }
+
+    /// 共享给桌面小组件展示的当日照片轻量 JPEG 路径（最长边 ≤ 480px，保证小组件低内存安全）。
+    public static func widgetPhotoURL(dayNumber: Int) -> URL? {
+        guard let base = containerURL else { return nil }
+        return base
+            .appendingPathComponent("WidgetPhotos", isDirectory: true)
+            .appendingPathComponent("day-\(dayNumber).jpg")
+    }
 }
 
 /// 某一天的轻量记录状态快照（供主 App 底部日历栏与桌面日历小组件共享，零 SwiftData 依赖）。

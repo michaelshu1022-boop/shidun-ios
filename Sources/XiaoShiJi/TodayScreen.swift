@@ -1,12 +1,13 @@
 //
 //  TodayScreen.swift
 //
-//  「小石记」极简 Grug v3 每日手帐单纸面主屏：
-//   · 慢节奏手绘纸面 + FallingPebblesView 细小石粒飘落层次；
-//   · 极简手绘顶栏：左侧「小石记」+ 慢速叠石动效（轻点洒下小石粒），右侧涂鸦态撤销/完成，
+//  「小石记」极简 Grug v4 每日手帐单纸面主屏：
+//   · 干净温暖的纯手绘纸面（无落石粒干扰），保持舒缓慢节奏微动效；
+//   · 极简手绘顶栏：左侧「小石记」+ 慢速叠石动效，右侧涂鸦态撤销 / 贴照片 / 完成，
 //     常态手绘画笔 / 贴照片 PhotosPicker / 月历入口 + 最右招牌手绘涂黑圆点（10 套纸色条）；
-//   · 上半屏开放统一创作舞台（282pt）：涂鸦与物理拍立得照片同台融合（自由散落、磁吸扣合，
-//     涂鸦态照片原位保留不遮挡手势，可直接围绕照片随手涂画）；
+//   · 上半屏自适应大画布创作舞台（360–440pt）：涂鸦与物理拍立得照片同台融合，
+//     明确双态（摆图态：手指落照片即拖拽/快滑散落/磁吸，点空白纸面即开画；
+//     涂鸦态：全纸面直画，照片柔化锁定不挡笔；底部左缘极简手绘「涂鸦 | 摆图」切换胶囊一键互切）；
 //   · 中部纯净手写每日一句 + 极简手写落款「小石记 M.d」（无系统等宽数字、无分类标签）+ 无框随感；
 //   · 底部固定 Grug 横向手绘日历条：月历入口 + 每天随机不重样的手绘小图标 GrugDailyDoodleIcon +
 //     微倾手写日期数字 + 当前选中日高竖波浪手绘分享框 + 最右慢速日出「明天 / 日出 / 再见 / 小石」。
@@ -39,11 +40,10 @@ struct TodayScreen: View {
     @State private var toastTask: Task<Void, Never>?
     @State private var errorText: String?
 
-    // 创作舞台单次星芒动效 & 纸面细小石粒触发
+    // 创作舞台单次星芒动效
     @State private var stageSparkleTrigger = 0
     @State private var showStageSparkle = false
     @State private var stageSparkleTask: Task<Void, Never>?
-    @State private var pebbleBurst = 0
 
     // 10 套纸色快切条
     @State private var showPalettePicker = false
@@ -53,8 +53,9 @@ struct TodayScreen: View {
     @State private var isEditingNote = false
     @FocusState private var noteFocused: Bool
 
-    // 开放画布：涂鸦 + 物理照片同台融合
+    // 开放画布：涂鸦 + 物理照片同台融合（双态明确 + 拖拽照片期间自动锁滚动）
     @State private var isDoodling = false
+    @State private var isDraggingPhoto = false
     @State private var activeDrawing = PKDrawing()
     @State private var doodleRevision = 0
     @State private var doodleUndoTrigger = 0
@@ -73,9 +74,6 @@ struct TodayScreen: View {
 
     // 底部近 30 天横向手绘日历条数据
     @State private var recentStrip: [CalendarStripDay] = []
-
-    /// 上半屏手帐创作舞台高度（宽敞舒展，留出照片快滑散落与磁吸扣合的物理空间）
-    private let stageHeight: CGFloat = 282
 
     /// 舒缓全局动效节奏
     private var slowPanelSpring: Animation {
@@ -143,64 +141,60 @@ struct TodayScreen: View {
     }
 
     var body: some View {
-        ZStack {
-            PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
+        GeometryReader { geo in
+            let fullHeight = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let stageHeight = max(360, min(440, fullHeight * 0.47))
 
-            // 纸面之上、内容之下：细小石头粒温柔飘落层次
-            FallingPebblesView(
-                color: palette.ink,
-                accentColor: palette.seal,
-                burstTrigger: pebbleBurst,
-                ambientEnabled: true
-            )
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
+            ZStack {
+                PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
 
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    topChromeBar
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        topChromeBar
 
-                    if showPalettePicker {
-                        surfacePickerBar
-                            .transition(
-                                reduceMotion
-                                    ? .opacity
-                                    : .move(edge: .top).combined(with: .opacity)
-                            )
+                        if showPalettePicker {
+                            surfacePickerBar
+                                .transition(
+                                    reduceMotion
+                                        ? .opacity
+                                        : .move(edge: .top).combined(with: .opacity)
+                                )
+                        }
+
+                        if let errorText {
+                            errorBanner(errorText)
+                        }
+
+                        // 上半屏：自适应宽敞大画布（涂鸦 + 物理照片统一开放手帐舞台）
+                        creativeStage(stageHeight: stageHeight)
+
+                        // 中部：纯净手写每日一句 + 极简落款「小石记 M.d」+ 无框手写随感
+                        wisdomAndNoteBlock
                     }
-
-                    if let errorText {
-                        errorBanner(errorText)
-                    }
-
-                    // 上半屏：涂鸦 + 物理照片统一开放手帐画布
-                    creativeStage
-
-                    // 中部：纯净手写每日一句 + 极简落款「小石记 M.d」+ 无框手写随感
-                    wisdomAndNoteBlock
+                    .padding(.horizontal, Metrics.pagePadding)
+                    .padding(.top, 6)
+                    .padding(.bottom, 26)
                 }
-                .padding(.horizontal, Metrics.pagePadding)
-                .padding(.top, 6)
-                .padding(.bottom, 26)
+                .scrollDisabled(isDoodling || isDraggingPhoto)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollDisabled(isDoodling)
-            .scrollDismissesKeyboard(.interactively)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomCalendarBar
-        }
-        .overlay(alignment: .top) {
-            if let toast {
-                GrugToastBanner(
-                    message: toast.message,
-                    icon: toast.icon,
-                    palette: palette,
-                    isError: toast.isError
-                )
-                .padding(.horizontal, Metrics.pagePadding)
-                .padding(.top, 8)
-                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-                .allowsHitTesting(false)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                bottomCalendarBar
+            }
+            .overlay(alignment: .top) {
+                if let toast {
+                    GrugToastBanner(
+                        message: toast.message,
+                        icon: toast.icon,
+                        palette: palette,
+                        isError: toast.isError
+                    )
+                    .padding(.horizontal, Metrics.pagePadding)
+                    .padding(.top, 8)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
+                }
             }
         }
         .animation(
@@ -297,7 +291,6 @@ struct TodayScreen: View {
     private var topChromeBar: some View {
         HStack(spacing: 4) {
             Button {
-                pebbleBurst += 1
                 if preferences.hapticsEnabled {
                     UIImpactFeedbackGenerator(style: .soft).impactOccurred()
                 }
@@ -336,7 +329,7 @@ struct TodayScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.grugPress)
-            .accessibilityLabel(isViewingToday ? "小石记，轻点洒下几粒小石子" : "小石记，轻点回到今天")
+            .accessibilityLabel(isViewingToday ? "小石记" : "小石记，轻点回到今天")
 
             Spacer(minLength: 4)
 
@@ -356,6 +349,19 @@ struct TodayScreen: View {
                     .buttonStyle(.grugPress)
                     .disabled(!canUndoDoodle)
                     .accessibilityLabel("撤销上一笔")
+
+                    PhotosPicker(
+                        selection: $pickedPhotoItems,
+                        maxSelectionCount: 6,
+                        matching: .images
+                    ) {
+                        GrugIcon(.photo, size: 18, lineWidth: 1.7)
+                            .foregroundStyle(palette.ink.opacity(0.86))
+                            .frame(width: 42, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.grugPress)
+                    .accessibilityLabel("给这一天贴照片")
 
                     Button {
                         finishDoodling()
@@ -533,25 +539,29 @@ struct TodayScreen: View {
         )
     }
 
-    // MARK: - 2. 上半屏开放统一创作舞台（涂鸦 + 物理照片同台融合）
+    // MARK: - 2. 上半屏开放统一创作舞台（自适应大画布 + 涂鸦 / 摆图直觉双态）
 
-    private var creativeStage: some View {
+    private var showStageModeCapsule: Bool {
+        hasPhotos || isDoodling
+    }
+
+    private func creativeStage(stageHeight: CGFloat) -> some View {
         ZStack(alignment: .top) {
-            // 空状态：安静通透纸面 + 慢速手绘引导
+            // 空状态：安静通透大纸面 + 慢速手绘引导（点纸面即开画，顶栏一键贴照片）
             if !isDoodling && !hasDoodle && !hasPhotos {
-                emptyCreativeStage
+                emptyCreativeStage(stageHeight: stageHeight)
                     .transition(.opacity)
                     .zIndex(0)
             }
 
-            // 底层涂鸦与空白纸面点按开画层（浏览/整理态呈现单色笔迹，照片清晰浮于其上）
+            // 底层涂鸦与空白纸面点按开画层（摆图态呈现单色笔迹；点照片外的空白纸面直接进入涂鸦态）
             if !isDoodling && (hasDoodle || hasPhotos) {
-                doodleBackdropLayer
+                doodleBackdropLayer(stageHeight: stageHeight)
                     .transition(.opacity)
                     .zIndex(0)
             }
 
-            // 同台物理照片层：有照片时始终保持挂载，固定 stageHeight 避免工具条展开时照片坐标跳动
+            // 同台物理照片层：摆图态手指落照片直接拖拽/快滑散落/磁吸（期间自动锁外层滚动）；涂鸦态柔化锁定在纸面底层不挡笔
             if hasPhotos {
                 PhotoStackView(
                     dayNumber: activeDayNumber,
@@ -561,7 +571,10 @@ struct TodayScreen: View {
                     onAddPhotos: { addPhotoDataList($0) },
                     onRemovePhoto: { removePhoto(filename: $0) },
                     onCycleOrder: { reorderPhotos($0) },
-                    onPhysicsEvent: { pebbleBurst += 1 }
+                    onPhysicsEvent: nil,
+                    onDragStateChange: { dragging in
+                        isDraggingPhoto = dragging
+                    }
                 )
                 .frame(maxWidth: .infinity)
                 .frame(height: stageHeight)
@@ -569,7 +582,7 @@ struct TodayScreen: View {
                 .zIndex(1)
             }
 
-            // 涂鸦态无边框纯纸面直画层：照片保持原位可见不遮挡手势，可直接围绕或跨画面自由涂画
+            // 涂鸦态无边框大纸面直画层：照片保持原位柔化锁定不挡笔，可绕着或跨照片自由涂鸦
             if isDoodling {
                 DoodlePad(
                     initialDrawing: activeDrawing,
@@ -597,6 +610,25 @@ struct TodayScreen: View {
                 .transition(.opacity)
                 .zIndex(2)
             }
+
+            // 舞台左下角极简手绘双态切换胶囊（仅在有照片或处于涂鸦态时浮现，与右下角控件/工具条零碰撞）
+            if showStageModeCapsule {
+                stageModeCapsule
+                    .padding(.leading, 4)
+                    .padding(.bottom, 6)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: stageHeight,
+                        maxHeight: stageHeight,
+                        alignment: .bottomLeading
+                    )
+                    .transition(
+                        reduceMotion
+                            ? .opacity
+                            : .opacity.combined(with: .scale(scale: 0.94, anchor: .bottomLeading))
+                    )
+                    .zIndex(3)
+            }
         }
         .frame(maxWidth: .infinity, minHeight: stageHeight, alignment: .top)
         .overlay(alignment: .center) {
@@ -614,7 +646,97 @@ struct TodayScreen: View {
         }
     }
 
-    private var doodleBackdropLayer: some View {
+    /// 舞台底部极简 Grug 手绘双态切换胶囊：`涂鸦` | `摆图`（无照片涂鸦时右侧显示 `完成`），一眼明确当前手势语义。
+    private var stageModeCapsule: some View {
+        HStack(spacing: 2) {
+            stageModeSegment(
+                title: "涂鸦",
+                icon: .pen,
+                isSelected: isDoodling,
+                accentColor: palette.seal,
+                seed: 2.1,
+                accessibilityLabel: isDoodling ? "当前处于涂鸦模式" : "切换到涂鸦模式"
+            ) {
+                if !isDoodling {
+                    enterDoodling()
+                }
+            }
+
+            stageModeSegment(
+                title: hasPhotos ? "摆图" : "完成",
+                icon: hasPhotos ? .photo : .check,
+                isSelected: !isDoodling,
+                accentColor: palette.ink,
+                seed: 5.3,
+                accessibilityLabel: hasPhotos
+                    ? (!isDoodling ? "当前处于摆图模式，手指落照片即可拖拽或磁吸" : "保存涂鸦并切换回摆图模式")
+                    : "保存并完成涂鸦"
+            ) {
+                if isDoodling {
+                    finishDoodling()
+                }
+            }
+        }
+        .padding(3)
+        .background(
+            SketchFrame(wobble: 1.35, seed: 3.7)
+                .fill(palette.background.opacity(0.88))
+        )
+        .overlay(
+            SketchFrame(wobble: 1.35, seed: 3.7)
+                .stroke(
+                    palette.ink.opacity(0.24),
+                    style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round)
+                )
+        )
+        .shadow(color: palette.ink.opacity(palette.isDark ? 0.22 : 0.06), radius: 5, y: 2)
+        .opacity(isDraggingPhoto ? 0.30 : 1.0)
+        .allowsHitTesting(!isDraggingPhoto)
+        .animation(reduceMotion ? .none : .easeOut(duration: 0.22), value: isDraggingPhoto)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("画布模式切换")
+    }
+
+    private func stageModeSegment(
+        title: String,
+        icon: GrugIconKind,
+        isSelected: Bool,
+        accentColor: Color,
+        seed: CGFloat,
+        accessibilityLabel: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                GrugIcon(icon, size: 12.5, lineWidth: 1.65)
+                Text(title)
+                    .font(GrugFont.micro)
+            }
+            .foregroundStyle(isSelected ? palette.ink : palette.soft.opacity(0.82))
+            .padding(.horizontal, 9)
+            .frame(minHeight: 30)
+            .background {
+                if isSelected {
+                    SketchFrame(wobble: 1.1, seed: seed)
+                        .fill(palette.card.opacity(0.95))
+                        .overlay(
+                            SketchFrame(wobble: 1.1, seed: seed)
+                                .stroke(
+                                    accentColor.opacity(0.76),
+                                    style: StrokeStyle(lineWidth: 1.45, lineCap: .round, lineJoin: .round)
+                                )
+                        )
+                }
+            }
+            .frame(minWidth: 44, minHeight: 34)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.grugPress)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private func doodleBackdropLayer(stageHeight: CGFloat) -> some View {
         ZStack {
             Color.clear
                 .contentShape(Rectangle())
@@ -631,10 +753,10 @@ struct TodayScreen: View {
         .frame(height: stageHeight)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(hasDoodle ? "手帐涂鸦画作，轻点继续画" : "手帐空白纸面，轻点开始涂鸦")
+        .accessibilityLabel(hasDoodle ? "手帐涂鸦画作，轻点空白纸面继续涂鸦" : "手帐空白纸面，轻点开始涂鸦")
     }
 
-    private var emptyCreativeStage: some View {
+    private func emptyCreativeStage(stageHeight: CGFloat) -> some View {
         Button {
             enterDoodling()
         } label: {
@@ -662,6 +784,7 @@ struct TodayScreen: View {
 
     private func enterDoodling() {
         if isEditingNote { commitNote() }
+        isDraggingPhoto = false
         canUndoDoodle = false
         if reduceMotion {
             isDoodling = true
@@ -676,6 +799,7 @@ struct TodayScreen: View {
     }
 
     private func finishDoodling() {
+        isDraggingPhoto = false
         if reduceMotion {
             isDoodling = false
         } else {
@@ -692,11 +816,12 @@ struct TodayScreen: View {
         reloadHistoryStrip()
 
         if hasDoodle {
-            pebbleBurst += 1
             triggerStageSparkle()
             if preferences.hapticsEnabled {
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             }
+        } else if preferences.hapticsEnabled {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
     }
 
@@ -837,6 +962,7 @@ struct TodayScreen: View {
 
     private func beginEditingNote() {
         isDoodling = false
+        isDraggingPhoto = false
         noteDraft = activeRecord?.noteText ?? ""
         if reduceMotion {
             isEditingNote = true
@@ -1067,6 +1193,7 @@ struct TodayScreen: View {
     private func openCalendarSheet() {
         if isEditingNote { commitNote() }
         isDoodling = false
+        isDraggingPhoto = false
         showCalendarSheet = true
     }
 
@@ -1083,6 +1210,7 @@ struct TodayScreen: View {
     private func openShareSheet() {
         if isEditingNote { commitNote() }
         isDoodling = false
+        isDraggingPhoto = false
         showShareSheet = true
     }
 
@@ -1173,8 +1301,10 @@ struct TodayScreen: View {
 
         repo.syncCalendarIndex()
         let updatedFilenames = record.photoFilenames
+        WidgetPhotoCache.sync(filenames: updatedFilenames, dayNumber: record.dayNumber)
         let apply = {
             isDoodling = false
+            isDraggingPhoto = false
             activePhotoFilenames = updatedFilenames
         }
         if reduceMotion {
@@ -1186,7 +1316,6 @@ struct TodayScreen: View {
         }
 
         reloadHistoryStrip()
-        pebbleBurst += 1
         triggerStageSparkle()
         if preferences.hapticsEnabled {
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
@@ -1200,7 +1329,11 @@ struct TodayScreen: View {
             repo.removePhoto(filename: filename, from: record)
             repo.syncCalendarIndex()
             let updated = record.photoFilenames
+            WidgetPhotoCache.sync(filenames: updated, dayNumber: record.dayNumber)
             let apply = {
+                if updated.isEmpty {
+                    isDraggingPhoto = false
+                }
                 activePhotoFilenames = updated
             }
             if reduceMotion {
@@ -1216,6 +1349,7 @@ struct TodayScreen: View {
         let repo = WisdomRepository(context: modelContext, daily: daily)
         if let record = activeRecord {
             repo.reorderPhotos(filenames, on: record)
+            WidgetPhotoCache.sync(filenames: filenames, dayNumber: record.dayNumber)
         }
         activePhotoFilenames = filenames
     }
@@ -1266,11 +1400,11 @@ struct TodayScreen: View {
         // 不允许选未来日期
         let clamped = normalized > todayStart ? todayStart : normalized
         let targetDayNumber = daily.dayNumber(of: clamped)
-        let didChangeDay = targetDayNumber != activeDayNumber
 
         if isEditingNote { commitNote() }
         if speaker.isSpeaking { speaker.stop() }
         isDoodling = false
+        isDraggingPhoto = false
         canUndoDoodle = false
 
         let repo = WisdomRepository(context: modelContext, daily: daily)
@@ -1307,12 +1441,12 @@ struct TodayScreen: View {
             }
         }
 
-        if animated && didChangeDay {
-            pebbleBurst += 1
-        }
-
         if preferences.hapticsEnabled && animated {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+
+        if targetDayNumber == todayDayNumber {
+            WidgetPhotoCache.sync(filenames: nextPhotos, dayNumber: targetDayNumber)
         }
 
         repo.syncCalendarIndex()

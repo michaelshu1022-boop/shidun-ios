@@ -32,7 +32,6 @@ public struct GrugWelcomeView: View {
     @State private var stageSubtitleSecondVisible: Bool = false
     @State private var stageActionVisible: Bool = false
     @State private var paperBreathing: Bool = false
-    @State private var pebbleBurst: Int = 0
 
     public init(
         surface: PaperSurface = .paper,
@@ -64,15 +63,6 @@ public struct GrugWelcomeView: View {
             .opacity(stageSunriseVisible ? 1 : 0)
             .allowsHitTesting(false)
 
-            // 1.5 极轻盈飘落小石粒层（随纸墨与朱砂微点柔和飘落，不拦截涂鸦手势）
-            FallingPebblesView(
-                color: palette.ink,
-                accentColor: palette.seal,
-                burstTrigger: pebbleBurst,
-                ambientEnabled: true
-            )
-            .ignoresSafeArea()
-
             // 2. 全屏透明可画 PencilKit 画布（随纸墨单色马克笔，落笔即画）
             DoodleCanvas(
                 initialDrawing: drawing,
@@ -86,9 +76,6 @@ public struct GrugWelcomeView: View {
                     drawing = updated
                     let nonEmpty = !updated.strokes.isEmpty
                     if hasStrokes != nonEmpty {
-                        if nonEmpty && !reduceMotion {
-                            pebbleBurst &+= 1
-                        }
                         if reduceMotion {
                             hasStrokes = nonEmpty
                         } else {
@@ -307,13 +294,12 @@ public struct GrugWelcomeView: View {
             paperBreathing = true
         }
 
-        // 阶段 2（0.52s）：手写大标题「小石记」+ 下划线 + 迷你叠石从容浮现，同时轻洒几粒细小石子
+        // 阶段 2（0.52s）：手写大标题「小石记」+ 下划线 + 迷你叠石从容浮现
         try? await Task.sleep(for: .milliseconds(520))
         guard !Task.isCancelled else { return }
         withAnimation(.spring(response: 0.88, dampingFraction: 0.84)) {
             stageTitleVisible = true
         }
-        pebbleBurst &+= 1
 
         // 阶段 3（1.02s）：副文案逐段柔和渐变显现
         try? await Task.sleep(for: .milliseconds(500))
@@ -344,7 +330,6 @@ public struct GrugWelcomeView: View {
         if reduceMotion {
             hasStrokes = false
         } else {
-            pebbleBurst &+= 1
             withAnimation(.easeOut(duration: 0.34)) {
                 hasStrokes = false
             }

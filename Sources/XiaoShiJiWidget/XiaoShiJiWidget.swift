@@ -4,15 +4,15 @@
 //
 //  桌面与锁屏「今日小石」小组件（Grug 极简呼吸感风格，覆盖全 6 种尺寸）：
 //    - 桌面小号（.systemSmall）：纯色纸面 + 轻纸粒 + 左对齐大字手写语录 + 左下角极简落款 `小石记 · M.d`
-//    - 桌面中号（.systemMedium）：左 64% 大字手写语录 + 右 36% 当日单色涂鸦 / 手绘叠石 + 左下角 `小石记 · M.d`
-//    - 桌面大号（.systemLarge）：上半屏留白单色涂鸦舞台（无涂鸦时为手绘叠石与太阳）+ 下半屏大字手写语录与 `小石记 · M.d`
-//    - 锁屏矩形（.accessoryRectangular）：透明底 + 手绘太阳与 `小石记 · M.d` + 高可读手写语录
+//    - 桌面中号（.systemMedium）：左 64% 大字手写语录 + 右 36% 当日手绘拍立得照片 / 单色涂鸦 / 手绘叠石 + 左下角 `小石记 · M.d`
+//    - 桌面大号（.systemLarge）：上半屏留白舞台（支持拍立得照片、单色涂鸦及二者拼贴，无内容时为手绘叠石与当日小图标）+ 下半屏大字手写语录与 `小石记 · M.d`
+//    - 锁屏矩形（.accessoryRectangular）：透明底 + 手绘小图标与 `小石记 · M.d` + 高可读手写语录
 //    - 锁屏圆形（.accessoryCircular）：AccessoryWidgetBackground 内迷你手绘叠石 + 当日日期号（如 `27`）
 //    - 锁屏内联（.accessoryInline）：时间上方单行日出符号 + 今日语录精简预览
 //
-//  采用 AppIntentConfiguration 支持逐个小组件独立换纸色（10 套含薰衣草紫）与开关涂鸦；
+//  采用 AppIntentConfiguration 支持逐个小组件独立换纸色（10 套含薰衣草紫）与开关涂鸦/照片；
 //  只依赖 WidgetKit / SwiftUI / UIKit / AppIntents 与 Sources/Shared，
-//  直接读取 App Group 轻量涂鸦缓存 PNG，内存占用极低。
+//  直接读取 App Group 轻量涂鸦缓存 PNG 与轻量照片 JPEG（≤ 480px），内存占用极低。
 //
 
 import AppIntents
@@ -30,6 +30,7 @@ struct WisdomEntry: TimelineEntry, Sendable {
     let compactDateLabel: String
     let surface: PaperSurface
     let doodlePath: String?
+    let photoPath: String?
     let showsDoodle: Bool
 
     /// Grug 风格极简点分日期（如 `5.11` / `12.27`），用于左下角手写落款 `小石记 · M.d`。
@@ -64,6 +65,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
             compactDateLabel: DateLabels.compactDay(now),
             surface: .lavender,
             doodlePath: nil,
+            photoPath: nil,
             showsDoodle: true
         )
     }
@@ -88,6 +90,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
                 compactDateLabel: DateLabels.compactDay(item.date),
                 surface: resolvedSurface,
                 doodlePath: configuration.showsDoodle ? existingDoodlePath(forDayNumber: dayNum) : nil,
+                photoPath: configuration.showsDoodle ? existingPhotoPath(forDayNumber: dayNum) : nil,
                 showsDoodle: configuration.showsDoodle
             )
         }
@@ -110,6 +113,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
             compactDateLabel: DateLabels.compactDay(date),
             surface: resolvedSurface,
             doodlePath: configuration.showsDoodle ? existingDoodlePath(forDayNumber: dayNum) : nil,
+            photoPath: configuration.showsDoodle ? existingPhotoPath(forDayNumber: dayNum) : nil,
             showsDoodle: configuration.showsDoodle
         )
     }
@@ -121,6 +125,14 @@ struct WisdomProvider: AppIntentTimelineProvider {
 
     private func existingDoodlePath(forDayNumber dayNumber: Int) -> String? {
         guard let url = AppGroup.widgetDoodleURL(dayNumber: dayNumber),
+              FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+        return url.path
+    }
+
+    private func existingPhotoPath(forDayNumber dayNumber: Int) -> String? {
+        guard let url = AppGroup.widgetPhotoURL(dayNumber: dayNumber),
               FileManager.default.fileExists(atPath: url.path) else {
             return nil
         }
@@ -350,6 +362,93 @@ private struct WidgetLargeEmptyStage: View {
     }
 }
 
+// MARK: - 小组件手绘拍立得照片相框（微倾 SketchFrame + 顶部半透明手绘和纸胶带 SketchTape）
+
+private struct WidgetPolaroidPhoto: View {
+
+    var image: Image
+    var palette: SurfacePalette
+    var dayNumber: Int
+    var width: CGFloat
+    var height: CGFloat
+    var tiltDegrees: Double
+    var isCompact: Bool = false
+
+    private var seed: CGFloat {
+        CGFloat((dayNumber &* 13) % 97) * 0.17 + 0.6
+    }
+
+    private var paperFill: Color {
+        palette.isDark ? Color(hex: 0xF3EEE2) : Color(hex: 0xFFFDF8)
+    }
+
+    private var tapeFill: Color {
+        palette.isDark ? Color(hex: 0xE7DCC2, opacity: 0.66) : Color(hex: 0xEADBB9, opacity: 0.78)
+    }
+
+    var body: some View {
+        let sidePad: CGFloat = isCompact ? 5.0 : 7.0
+        let topPad: CGFloat = isCompact ? 5.5 : 7.5
+        let bottomPad: CGFloat = isCompact ? 11.0 : 15.5
+        let photoW = max(24, width - sidePad * 2)
+        let photoH = max(24, height - topPad - bottomPad)
+        let tapeW = min(width * 0.44, isCompact ? 34 : 48)
+        let tapeH: CGFloat = isCompact ? 9.5 : 12.5
+        let tapeTilt = tiltDegrees >= 0 ? -4.2 : 4.2
+
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                image
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: photoW, height: photoH)
+                    .clipped()
+                    .clipShape(SketchFrame(wobble: 0.9, seed: seed + 1.1))
+                    .overlay(
+                        SketchFrame(wobble: 0.9, seed: seed + 1.1)
+                            .stroke(palette.ink.opacity(0.20), lineWidth: 0.8)
+                    )
+                    .padding(.top, topPad)
+                    .padding(.horizontal, sidePad)
+                    .padding(.bottom, bottomPad)
+            }
+            .frame(width: width, height: height)
+            .background(
+                SketchFrame(wobble: 1.5, seed: seed)
+                    .fill(paperFill)
+                    .shadow(
+                        color: Color.black.opacity(palette.isDark ? 0.34 : 0.14),
+                        radius: isCompact ? 3 : 4.5,
+                        x: 0,
+                        y: isCompact ? 1.5 : 2.5
+                    )
+            )
+            .overlay(
+                SketchBorder(
+                    color: palette.ink.opacity(palette.isDark ? 0.56 : 0.72),
+                    lineWidth: isCompact ? 1.2 : 1.45,
+                    wobble: 1.5,
+                    seed: seed
+                )
+            )
+
+            // 顶部半透明手绘和纸胶带
+            SketchTape(teethCount: 4, seed: seed + 2.3)
+                .fill(tapeFill)
+                .overlay(
+                    SketchTape(teethCount: 4, seed: seed + 2.3)
+                        .stroke(palette.ink.opacity(0.28), lineWidth: 0.8)
+                )
+                .frame(width: tapeW, height: tapeH)
+                .rotationEffect(.degrees(tapeTilt))
+                .offset(y: -tapeH * 0.42)
+        }
+        .rotationEffect(.degrees(tiltDegrees))
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - 小组件总入口视图
 
 struct XiaoShiJiWidgetEntryView: View {
@@ -435,17 +534,22 @@ struct XiaoShiJiWidgetEntryView: View {
     // MARK: 2. 桌面中号（.systemMedium）
 
     private var mediumWidgetView: some View {
-        ZStack {
+        let photoImage = entry.showsDoodle ? loadPhotoImage() : nil
+        let doodleImage = entry.showsDoodle ? loadDoodleImage() : nil
+        let photoTilt = Self.polaroidTiltDegrees(for: entry.dayNumber)
+
+        return ZStack {
             palette.background
             PaperGrain(color: palette.grain, density: 48)
 
             VStack(alignment: .leading, spacing: 8) {
-                // 主区：左 64% 大字手写语录 + 右 36% 当日单色涂鸦 / 极简手绘叠石
+                // 主区：左 64% 大字手写语录 + 右 36% 当日拍立得照片 / 单色涂鸦 / 极简手绘叠石
                 GeometryReader { proxy in
                     let spacing: CGFloat = 12
                     let usableWidth = max(0, proxy.size.width - spacing)
                     let quoteWidth = usableWidth * 0.64
                     let artWidth = usableWidth * 0.36
+                    let artHeight = proxy.size.height
 
                     HStack(alignment: .center, spacing: spacing) {
                         Text(entry.text)
@@ -458,25 +562,14 @@ struct XiaoShiJiWidgetEntryView: View {
                             .minimumScaleFactor(0.76)
                             .frame(width: quoteWidth, alignment: .leading)
 
-                        ZStack {
-                            if entry.showsDoodle, let image = loadDoodleImage() {
-                                image
-                                    .renderingMode(.template)
-                                    .resizable()
-                                    .interpolation(.high)
-                                    .scaledToFit()
-                                    .foregroundStyle(palette.ink)
-                                    .padding(2)
-                                    .accessibilityHidden(true)
-                            } else {
-                                WidgetStone(
-                                    lineColor: palette.ink,
-                                    bodyColor: palette.ink.opacity(0.09),
-                                    size: min(68, max(46, artWidth * 0.72))
-                                )
-                            }
-                        }
-                        .frame(width: artWidth, height: proxy.size.height)
+                        mediumArtStage(
+                            photo: photoImage,
+                            doodle: doodleImage,
+                            artWidth: artWidth,
+                            artHeight: artHeight,
+                            photoTilt: photoTilt
+                        )
+                        .frame(width: artWidth, height: artHeight)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                 }
@@ -512,34 +605,117 @@ struct XiaoShiJiWidgetEntryView: View {
         .containerBackground(for: .widget) { palette.background }
     }
 
-    // MARK: 3. 桌面大号（.systemLarge · Grug 招牌留白涂鸦大组件）
+    @ViewBuilder
+    private func mediumArtStage(
+        photo: Image?,
+        doodle: Image?,
+        artWidth: CGFloat,
+        artHeight: CGFloat,
+        photoTilt: Double
+    ) -> some View {
+        if let photo, let doodle {
+            // 照片为主 + 右下角叠一角单色涂鸦小贴片
+            let cardW = min(max(56, artWidth * 0.78), max(56, artHeight * 0.80))
+            let cardH = min(max(60, artHeight * 0.84), cardW * 1.08)
+            let badgeSize = min(44, max(32, artWidth * 0.42))
+
+            ZStack {
+                WidgetPolaroidPhoto(
+                    image: photo,
+                    palette: palette,
+                    dayNumber: entry.dayNumber,
+                    width: cardW,
+                    height: cardH,
+                    tiltDegrees: -abs(photoTilt),
+                    isCompact: true
+                )
+                .offset(x: -5, y: -2)
+
+                doodle
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .foregroundStyle(palette.ink)
+                    .padding(4)
+                    .frame(width: badgeSize, height: badgeSize)
+                    .background(
+                        SketchFrame(wobble: 1.1, seed: 4.3)
+                            .fill(palette.background.opacity(0.90))
+                    )
+                    .overlay(
+                        SketchBorder(
+                            color: palette.ink.opacity(0.45),
+                            lineWidth: 1.0,
+                            wobble: 1.1,
+                            seed: 4.3
+                        )
+                    )
+                    .rotationEffect(.degrees(3.6))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .offset(x: 2, y: 2)
+                    .accessibilityHidden(true)
+            }
+        } else if let photo {
+            // 仅有照片：微倾手绘拍立得纸框 + 顶部和纸胶带
+            let cardW = min(max(62, artWidth * 0.88), max(62, artHeight * 0.88))
+            let cardH = min(max(66, artHeight * 0.90), cardW * 1.08)
+
+            WidgetPolaroidPhoto(
+                image: photo,
+                palette: palette,
+                dayNumber: entry.dayNumber,
+                width: cardW,
+                height: cardH,
+                tiltDegrees: photoTilt,
+                isCompact: true
+            )
+            .padding(.top, 3)
+        } else if let doodle {
+            // 仅有涂鸦：保持单色涂鸦
+            doodle
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .foregroundStyle(palette.ink)
+                .padding(2)
+                .accessibilityHidden(true)
+        } else {
+            // 均无：新版手绘叠石
+            WidgetStone(
+                lineColor: palette.ink,
+                bodyColor: palette.ink.opacity(0.09),
+                size: min(68, max(46, artWidth * 0.72))
+            )
+        }
+    }
+
+    // MARK: 3. 桌面大号（.systemLarge · Grug 招牌留白照片与涂鸦大组件）
 
     private var largeWidgetView: some View {
-        ZStack {
+        let photoImage = entry.showsDoodle ? loadPhotoImage() : nil
+        let doodleImage = entry.showsDoodle ? loadDoodleImage() : nil
+        let photoTilt = Self.polaroidTiltDegrees(for: entry.dayNumber)
+
+        return ZStack {
             palette.background
             PaperGrain(color: palette.grain, density: 64)
 
             GeometryReader { proxy in
+                let innerWidth = max(0, proxy.size.width - 40)
                 let innerHeight = max(0, proxy.size.height - 40)
                 let stageHeight = max(124, innerHeight * 0.50)
 
                 VStack(alignment: .leading, spacing: 12) {
-                    // 上半屏约 50% 大留白单色手绘涂鸦舞台
-                    ZStack {
-                        if entry.showsDoodle, let image = loadDoodleImage() {
-                            image
-                                .renderingMode(.template)
-                                .resizable()
-                                .interpolation(.high)
-                                .scaledToFit()
-                                .foregroundStyle(palette.ink)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .accessibilityHidden(true)
-                        } else {
-                            WidgetLargeEmptyStage(ink: palette.ink, dayNumber: entry.dayNumber)
-                        }
-                    }
+                    // 上半屏约 50% 大留白舞台：支持拍立得照片、单色涂鸦、二者拼贴或手绘叠石
+                    largeArtStage(
+                        photo: photoImage,
+                        doodle: doodleImage,
+                        stageWidth: innerWidth,
+                        stageHeight: stageHeight,
+                        photoTilt: photoTilt
+                    )
                     .frame(maxWidth: .infinity)
                     .frame(height: stageHeight)
 
@@ -582,6 +758,91 @@ struct XiaoShiJiWidgetEntryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .containerBackground(for: .widget) { palette.background }
+    }
+
+    @ViewBuilder
+    private func largeArtStage(
+        photo: Image?,
+        doodle: Image?,
+        stageWidth: CGFloat,
+        stageHeight: CGFloat,
+        photoTilt: Double
+    ) -> some View {
+        if let photo, let doodle {
+            // 既有照片又有涂鸦：微倾手绘拍立得照片 + 右侧错落单色涂鸦拼贴
+            let cardW = min(max(96, stageWidth * 0.45), max(96, stageHeight * 0.86))
+            let cardH = min(max(100, stageHeight * 0.86), cardW * 1.06)
+
+            HStack(alignment: .center, spacing: 14) {
+                WidgetPolaroidPhoto(
+                    image: photo,
+                    palette: palette,
+                    dayNumber: entry.dayNumber,
+                    width: cardW,
+                    height: cardH,
+                    tiltDegrees: -abs(photoTilt),
+                    isCompact: false
+                )
+                .offset(y: -2)
+
+                doodle
+                    .renderingMode(.template)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .foregroundStyle(palette.ink)
+                    .padding(4)
+                    .frame(maxWidth: .infinity, maxHeight: stageHeight * 0.84)
+                    .rotationEffect(.degrees(2.2))
+                    .offset(y: 4)
+                    .accessibilityHidden(true)
+            }
+            .padding(.top, 4)
+        } else if let photo {
+            // 仅有照片：宽敞居中手绘拍立得照片 + 顶部半透明和纸胶带 + 右侧当日手绘小印记
+            let cardW = min(max(118, stageWidth * 0.56), max(118, stageHeight * 1.06))
+            let cardH = min(max(112, stageHeight * 0.86), cardW * 0.96)
+
+            ZStack {
+                WidgetPolaroidPhoto(
+                    image: photo,
+                    palette: palette,
+                    dayNumber: entry.dayNumber,
+                    width: cardW,
+                    height: cardH,
+                    tiltDegrees: photoTilt,
+                    isCompact: false
+                )
+                .padding(.top, 5)
+
+                VStack {
+                    Spacer(minLength: 0)
+                    HStack {
+                        Spacer(minLength: 0)
+                        GrugDailyDoodleIcon(dayNumber: entry.dayNumber, size: 24, lineWidth: 1.5)
+                            .foregroundStyle(palette.ink.opacity(0.66))
+                            .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+            }
+        } else if let doodle {
+            // 仅有涂鸦：大留白单色手绘涂鸦
+            doodle
+                .renderingMode(.template)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .foregroundStyle(palette.ink)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .accessibilityHidden(true)
+        } else {
+            // 均无：新版手绘叠石 + 当日随机手绘小图标
+            WidgetLargeEmptyStage(ink: palette.ink, dayNumber: entry.dayNumber)
+        }
     }
 
     // MARK: 4. 锁屏矩形（.accessoryRectangular）
@@ -656,6 +917,21 @@ struct XiaoShiJiWidgetEntryView: View {
         }
         return Image(uiImage: uiImage)
     }
+
+    private func loadPhotoImage() -> Image? {
+        guard let path = entry.photoPath,
+              let uiImage = UIImage(contentsOfFile: path) else {
+            return nil
+        }
+        return Image(uiImage: uiImage)
+    }
+
+    /// 确定性拍立得微倾角（±1.2° ... ±3.0°），保证每次刷新画面稳定自然。
+    private static func polaroidTiltDegrees(for dayNumber: Int) -> Double {
+        let base = GrugDailyDoodleKind.tiltDegrees(forDayNumber: dayNumber &+ 19)
+        let scaled = (base / 6.0) * 3.0
+        return abs(scaled) < 1.2 ? (scaled >= 0 ? 1.8 : -1.8) : scaled
+    }
 }
 
 // MARK: - Widget 定义
@@ -672,7 +948,7 @@ struct XiaoShiJiWidget: Widget {
             XiaoShiJiWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("今日小石")
-        .description("桌面与锁屏看一眼今天这一句，支持 10 套纸色独立搭配，中号与大号还能摆出你的当日涂鸦。")
+        .description("桌面与锁屏看一眼今天这一句，支持 10 套纸色独立搭配，中号与大号还能摆出你的当日照片与涂鸦。")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
@@ -698,6 +974,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .lavender,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: true
     )
     WisdomEntry(
@@ -708,6 +985,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/28",
         surface: .sunlit,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: true
     )
 }
@@ -723,6 +1001,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .forest,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: true
     )
     WisdomEntry(
@@ -733,6 +1012,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/28",
         surface: .dusk,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: false
     )
 }
@@ -748,6 +1028,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .paper,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: true
     )
     WisdomEntry(
@@ -758,6 +1039,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/28",
         surface: .lavender,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: true
     )
 }
@@ -773,6 +1055,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .system,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: false
     )
 }
@@ -788,6 +1071,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .system,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: false
     )
 }
@@ -803,6 +1087,7 @@ struct XiaoShiJiWidget: Widget {
         compactDateLabel: "12/27",
         surface: .system,
         doodlePath: nil,
+        photoPath: nil,
         showsDoodle: false
     )
 }

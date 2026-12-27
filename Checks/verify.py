@@ -22,6 +22,7 @@ import plistlib
 import re
 import struct
 import sys
+import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
@@ -764,21 +765,35 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         f"缺少 v2 新增 Swift 文件: {missing_v2_swift}",
     )
 
-    expected_v3_swift = [
-        "Sources/XiaoShiJi/FallingPebblesView.swift",
-    ]
-    missing_v3_swift = [rel for rel in expected_v3_swift if not (ROOT / rel).is_file()]
+    # 5.4 v4：确认 FallingPebblesView.swift 已彻底删除且 Sources/ 零残留
+    pebbles_path = ROOT / "Sources" / "XiaoShiJi" / "FallingPebblesView.swift"
     check(
-        not missing_v3_swift,
-        f"v3 新增核心 Swift 文件存在：{expected_v3_swift}",
-        f"缺少 v3 新增 Swift 文件: {missing_v3_swift}",
+        not pebbles_path.exists(),
+        "FallingPebblesView.swift 已彻底删除",
+        "FallingPebblesView.swift 仍然存在（v4 要求彻底移除）",
+    )
+    pebbles_refs: list[str] = []
+    for path in sorted((ROOT / "Sources").rglob("*.swift")):
+        txt = path.read_text(encoding="utf-8")
+        if "FallingPebblesView" in txt or "pebbleBurst" in txt:
+            pebbles_refs.append(path.relative_to(ROOT).as_posix())
+    check(
+        not pebbles_refs,
+        "Sources/ 下零 FallingPebblesView / pebbleBurst 残留引用",
+        f"Sources/ 仍残留 FallingPebblesView / pebbleBurst 引用: {pebbles_refs}",
     )
 
-    # 5.4 XiaoShiJi.xcodeproj/project.pbxproj 完整性与双 Target 校验
+    # 5.5 XiaoShiJi.xcodeproj/project.pbxproj 完整性与双 Target 校验
     pbx_path = ROOT / "XiaoShiJi.xcodeproj" / "project.pbxproj"
     check(pbx_path.is_file(), "XiaoShiJi.xcodeproj/project.pbxproj 存在", "缺少 XiaoShiJi.xcodeproj/project.pbxproj")
     if pbx_path.is_file():
         pbx_raw = pbx_path.read_text(encoding="utf-8")
+
+        check(
+            "FallingPebblesView" not in pbx_raw,
+            "project.pbxproj 已彻底清理 FallingPebblesView 条目",
+            "project.pbxproj 仍残留 FallingPebblesView 引用",
+        )
 
         # 括号配平
         pbx_clean = _strip_pbx_noise(pbx_raw)
@@ -818,9 +833,10 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         dangling = sorted(referenced_uuids - defined_set)
         check(not dangling, "project.pbxproj 零悬空 UUID 引用", f"project.pbxproj 存在悬空 UUID: {dangling}")
 
-        # 从 mainGroup 递归还原磁盘相对路径
+        # 从 mainGroup 递归还原磁盘相对路径（跳过 BUILT_PRODUCTS_DIR 与 SDKROOT 系统框架）
         main_group_m = re.search(r"mainGroup\s*=\s*([0-9A-F]{24})\s*;", no_comments)
         file_ref_paths: dict[str, str] = {}
+        sdk_ref_paths: dict[str, str] = {}
         if main_group_m:
             def walk_group(gid: str, prefix: Path) -> None:
                 body = objects.get(gid, "")
@@ -839,16 +855,20 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
                 elif isa == "PBXFileReference":
                     if src_tree == "BUILT_PRODUCTS_DIR":
                         return
+                    if src_tree == "SDKROOT":
+                        if rel:
+                            sdk_ref_paths[gid] = rel
+                        return
                     if rel:
                         file_ref_paths[gid] = (prefix / rel).as_posix()
 
             walk_group(main_group_m.group(1), Path())
 
-        # 所有非构建产物文件引用在磁盘上必须存在
+        # 所有非构建产物/非 SDKROOT 文件引用在磁盘上必须存在
         missing_refs = sorted(p for p in file_ref_paths.values() if not (ROOT / p).exists())
         check(
             not missing_refs,
-            f"project.pbxproj 引用的 {len(file_ref_paths)} 个文件/资源在磁盘上均真实存在",
+            f"project.pbxproj 引用的 {len(file_ref_paths)} 个本地文件/资源在磁盘上均真实存在（跳过 {len(sdk_ref_paths)} 个 SDKROOT 框架）",
             f"project.pbxproj 引用了不存在的磁盘路径: {missing_refs}",
         )
 
@@ -858,12 +878,12 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         only_disk = sorted(disk_swift - pbx_swift)
         only_pbx = sorted(pbx_swift - disk_swift)
         check(
-            disk_swift == pbx_swift and len(disk_swift) == 40,
+            disk_swift == pbx_swift and len(disk_swift) == 39,
             f"磁盘 Swift 文件与 project.pbxproj 100% 一致（共 {len(disk_swift)} 个）",
-            f"Swift 文件与 pbxproj 不一致或数量非 40（当前 {len(disk_swift)} 个）：仅磁盘 {only_disk}，仅 pbxproj {only_pbx}",
+            f"Swift 文件与 pbxproj 不一致或数量非 39（当前 {len(disk_swift)} 个）：仅磁盘 {only_disk}，仅 pbxproj {only_pbx}",
         )
 
-        # 解析 buildFile -> fileRef 映射与双 target Sources / Resources Build Phase
+        # 解析 buildFile -> fileRef 映射与双 target Sources / Resources / Frameworks Build Phase
         build_file_to_ref: dict[str, str] = {}
         for uid, body in objects.items():
             if re.search(r"isa\s*=\s*PBXBuildFile\s*;", body):
@@ -890,6 +910,8 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
                                     fref = build_file_to_ref.get(bfid)
                                     if fref and fref in file_ref_paths:
                                         result.add(file_ref_paths[fref])
+                                    elif fref and fref in sdk_ref_paths:
+                                        result.add(sdk_ref_paths[fref])
                                     elif fref:
                                         # PBXVariantGroup (e.g. Localizable.strings)
                                         vbody = objects.get(fref, "")
@@ -902,6 +924,8 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         widget_sources = target_phase_paths("XiaoShiJiWidget", "PBXSourcesBuildPhase")
         app_resources = target_phase_paths("XiaoShiJi", "PBXResourcesBuildPhase")
         widget_resources = target_phase_paths("XiaoShiJiWidget", "PBXResourcesBuildPhase")
+        app_frameworks = target_phase_paths("XiaoShiJi", "PBXFrameworksBuildPhase")
+        widget_frameworks = target_phase_paths("XiaoShiJiWidget", "PBXFrameworksBuildPhase")
 
         expected_app_new = {
             "Sources/Shared/Support/GrugFont.swift",
@@ -912,21 +936,13 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
             "Sources/XiaoShiJi/JournalPhotoStore.swift",
             "Sources/XiaoShiJi/PhotoStackView.swift",
             "Sources/XiaoShiJi/GrugCalendarSheet.swift",
-            "Sources/XiaoShiJi/FallingPebblesView.swift",
         }
         check(
             expected_app_new.issubset(app_sources)
-            and len(app_sources) == 36
+            and len(app_sources) == 35
             and not any(p.startswith("Sources/XiaoShiJiWidget/") for p in app_sources),
             f"XiaoShiJi target Sources 归属正确（共 {len(app_sources)} 个 Swift 文件）",
-            f"XiaoShiJi target Sources 缺失、数量非 36（当前 {len(app_sources)}）或越界：缺失 {sorted(expected_app_new - app_sources)}",
-        )
-
-        pebbles_rel = "Sources/XiaoShiJi/FallingPebblesView.swift"
-        check(
-            pebbles_rel in app_sources and pebbles_rel not in widget_sources,
-            "FallingPebblesView.swift 仅归属 XiaoShiJi target（未进入 XiaoShiJiWidget）",
-            "FallingPebblesView.swift target 归属异常（必须仅归属 XiaoShiJi）",
+            f"XiaoShiJi target Sources 缺失、数量非 35（当前 {len(app_sources)}）或越界：缺失 {sorted(expected_app_new - app_sources)}",
         )
 
         expected_widget_new = {
@@ -962,6 +978,41 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
             and not widget_bad_imports,
             f"XiaoShiJiWidget target Sources 归属准确且轻量（{len(widget_sources)} 个文件，无 SwiftData/PencilKit/Lottie）",
             f"XiaoShiJiWidget Sources 异常（当前 {len(widget_sources)} 个，应为 13）：缺失 {sorted(expected_widget_new - widget_sources)}，禁用文件 {sorted(forbidden_widget_swift)}，禁用 import {widget_bad_imports}",
+        )
+
+        expected_app_frameworks = {"System/Library/Frameworks/WidgetKit.framework"}
+        expected_widget_frameworks = {
+            "System/Library/Frameworks/WidgetKit.framework",
+            "System/Library/Frameworks/SwiftUI.framework",
+            "System/Library/Frameworks/AppIntents.framework",
+        }
+        check(
+            expected_app_frameworks.issubset(app_frameworks),
+            "XiaoShiJi target Frameworks 显式链接 WidgetKit.framework",
+            f"XiaoShiJi target Frameworks 缺失: {sorted(expected_app_frameworks - app_frameworks)}",
+        )
+        check(
+            expected_widget_frameworks.issubset(widget_frameworks),
+            "XiaoShiJiWidget target Frameworks 显式链接 WidgetKit / SwiftUI / AppIntents",
+            f"XiaoShiJiWidget target Frameworks 缺失: {sorted(expected_widget_frameworks - widget_frameworks)}",
+        )
+
+        # 校验 Embed Foundation Extensions 仅含 RemoveHeadersOnCopy，不含 CodeSignOnCopy
+        embed_ok = False
+        for body in objects.values():
+            if re.search(r"isa\s*=\s*PBXCopyFilesBuildPhase\s*;", body) and 'dstSubfolderSpec = "13"' in body:
+                fm = re.search(r"files\s*=\s*\(([\s\S]*?)\);", body)
+                if fm:
+                    bfids = re.findall(r"\b([0-9A-F]{24})\b", fm.group(1))
+                    embed_ok = bool(bfids) and all(
+                        "RemoveHeadersOnCopy" in objects.get(bf, "")
+                        and "CodeSignOnCopy" not in objects.get(bf, "")
+                        for bf in bfids
+                    )
+        check(
+            embed_ok,
+            "Embed Foundation Extensions 保持 RemoveHeadersOnCopy 且不含 CodeSignOnCopy",
+            "Embed Foundation Extensions 属性异常（必须含 RemoveHeadersOnCopy 且严禁 CodeSignOnCopy）",
         )
 
         expected_app_res = {
@@ -1007,7 +1058,7 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
             "XiaoShiJiWidget 缺少 APPLICATION_EXTENSION_API_ONLY = YES 或 SUPPORTS_MACCATALYST = NO",
         )
 
-    # 5.5 双小组件（今日小石 + 小石日历）、AppGroup 日历索引与 10 套纸色校验
+    # 5.6 双小组件（今日小石 + 小石日历）、AppGroup 日历索引与 10 套纸色校验
     widget_swift_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiWidget.swift"
     intent_swift_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiWidgetIntent.swift"
     bundle_swift_path = ROOT / "Sources" / "XiaoShiJiWidget" / "XiaoShiJiWidgetBundle.swift"
@@ -1076,7 +1127,7 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         f"Preferences.swift 的 PaperSurface 缺少 lavender 或套数不为 10：{surface_cases}",
     )
 
-    # 5.6 v3 核心组件与全仓零 .monospacedDigit( 防回归红线
+    # 5.7 v3/v4 核心组件：手绘图标、照片布局、AppIcon 三版、小组件照片链路、Scheme/Info.plist 与全仓防回归红线
     icons_path = ROOT / "Sources" / "Shared" / "Support" / "GrugIcons.swift"
     if icons_path.is_file():
         icons_src = icons_path.read_text(encoding="utf-8")
@@ -1093,8 +1144,8 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         )
 
     photo_store_path = ROOT / "Sources" / "XiaoShiJi" / "JournalPhotoStore.swift"
-    if photo_store_path.is_file():
-        photo_store_src = photo_store_path.read_text(encoding="utf-8")
+    photo_store_src = photo_store_path.read_text(encoding="utf-8") if photo_store_path.is_file() else ""
+    if photo_store_src:
         check(
             "struct PhotoCanvasPlacement" in photo_store_src,
             "JournalPhotoStore.swift 包含 struct PhotoCanvasPlacement",
@@ -1104,17 +1155,139 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
     today_path = ROOT / "Sources" / "XiaoShiJi" / "TodayScreen.swift"
     if today_path.is_file():
         today_src = today_path.read_text(encoding="utf-8")
-        today_v3_symbols = ("FallingPebblesView(", "GrugDailyDoodleIcon(")
-        missing_today_v3 = [sym for sym in today_v3_symbols if sym not in today_src]
         check(
-            not missing_today_v3,
-            "TodayScreen.swift 已接入 FallingPebblesView 与 GrugDailyDoodleIcon",
-            f"TodayScreen.swift 缺少 v3 核心接入: {missing_today_v3}",
+            "GrugDailyDoodleIcon(" in today_src,
+            "TodayScreen.swift 已接入 GrugDailyDoodleIcon",
+            "TodayScreen.swift 缺少 GrugDailyDoodleIcon 接入",
         )
 
-    # 全仓防回归红线：Sources/ 下全部 Swift 文件中严禁 .monospacedDigit( 调用（防止自定义手绘字体数字退回系统字体）
+    # v4.1 AppIcon 1024×1024 三版（浅/深/色调）与 Contents.json 校验
+    appicon_dir = ROOT / "Resources" / "Assets.xcassets" / "AppIcon.appiconset"
+    expected_icons = ("AppIcon.png", "AppIcon-Dark.png", "AppIcon-Tinted.png")
+    icon_errors: list[str] = []
+    for idx, icon_name in enumerate(expected_icons):
+        ip = appicon_dir / icon_name
+        if not ip.is_file():
+            icon_errors.append(f"缺失 {icon_name}")
+            continue
+        raw = ip.read_bytes()
+        if len(raw) < 29 or raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR":
+            icon_errors.append(f"{icon_name}: 非法 PNG 文件头")
+            continue
+        w, h, _bit_depth, color_type = struct.unpack_from(">IIBB", raw, 16)
+        if (w, h) != (1024, 1024):
+            icon_errors.append(f"{icon_name}: 尺寸 {w}x{h} != 1024x1024")
+        if idx < 2 and color_type != 2:
+            icon_errors.append(f"{icon_name}: color_type={color_type}（必须为 2 无 Alpha RGB）")
+    check(
+        not icon_errors,
+        "AppIcon.appiconset 三版图标（AppIcon / Dark / Tinted）均为 1024×1024，浅/深两版为无 Alpha RGB（color_type == 2）",
+        f"AppIcon 校验失败: {icon_errors}",
+    )
+    appicon_contents = appicon_dir / "Contents.json"
+    appicon_json_ok = False
+    if appicon_contents.is_file():
+        try:
+            ic_data = json.loads(appicon_contents.read_text(encoding="utf-8"))
+            images = ic_data.get("images", [])
+            referenced = {img.get("filename") for img in images if isinstance(img, dict)}
+            appicon_json_ok = set(expected_icons).issubset(referenced) and all(
+                img.get("size") == "1024x1024" for img in images if img.get("filename") in expected_icons
+            )
+        except Exception:  # noqa: BLE001
+            appicon_json_ok = False
+    check(
+        appicon_json_ok,
+        "AppIcon.appiconset/Contents.json 正确引用全部 3 张 1024×1024 图标",
+        "AppIcon.appiconset/Contents.json 未正确引用全部 3 张 1024×1024 图标",
+    )
+
+    # v4.2 桌面小组件照片同步与展示链路校验
+    check(
+        "widgetPhotoURL" in app_group_src,
+        "AppGroup.swift 提供 widgetPhotoURL",
+        "AppGroup.swift 缺少 widgetPhotoURL",
+    )
+    check(
+        "WidgetPhotoCache" in photo_store_src,
+        "JournalPhotoStore.swift 提供 WidgetPhotoCache",
+        "JournalPhotoStore.swift 缺少 WidgetPhotoCache",
+    )
+    widget_src = widget_swift_path.read_text(encoding="utf-8") if widget_swift_path.is_file() else ""
+    check(
+        "photoPath" in widget_src and "WidgetPolaroidPhoto" in widget_src,
+        "XiaoShiJiWidget.swift 已接入 photoPath 与 WidgetPolaroidPhoto",
+        "XiaoShiJiWidget.swift 缺少 photoPath 或 WidgetPolaroidPhoto",
+    )
+
+    # v4.3 XiaoShiJiWidget-Info.plist CFBundleDisplayName 与 XiaoShiJi.xcscheme 显式包含 XiaoShiJiWidget.appex
+    widget_display_name = widget_info.get("CFBundleDisplayName")
+    check(
+        widget_display_name == "小石记",
+        'XiaoShiJiWidget-Info.plist 的 CFBundleDisplayName == "小石记"',
+        f'XiaoShiJiWidget-Info.plist 的 CFBundleDisplayName 为 {widget_display_name!r}（应为 "小石记"）',
+    )
+
+    scheme_path = ROOT / "XiaoShiJi.xcodeproj" / "xcshareddata" / "xcschemes" / "XiaoShiJi.xcscheme"
+    scheme_xml_ok = False
+    scheme_has_widget = False
+    if scheme_path.is_file():
+        try:
+            scheme_root = ET.fromstring(scheme_path.read_text(encoding="utf-8"))
+            scheme_xml_ok = True
+            build_flags = (
+                "buildForTesting",
+                "buildForRunning",
+                "buildForProfiling",
+                "buildForArchiving",
+                "buildForAnalyzing",
+            )
+            for entry in scheme_root.findall("./BuildAction/BuildActionEntries/BuildActionEntry"):
+                ref = entry.find("BuildableReference")
+                if ref is not None and (
+                    ref.attrib.get("BlueprintIdentifier") == "5501858523C38AC5900075EE"
+                    and ref.attrib.get("BuildableName") == "XiaoShiJiWidget.appex"
+                    and ref.attrib.get("BlueprintName") == "XiaoShiJiWidget"
+                    and all(entry.attrib.get(flag) == "YES" for flag in build_flags)
+                ):
+                    scheme_has_widget = True
+                    break
+        except ET.ParseError:
+            scheme_xml_ok = False
+    check(
+        scheme_xml_ok and scheme_has_widget,
+        "XiaoShiJi.xcscheme XML 合法且 BuildActionEntries 显式包含 XiaoShiJiWidget.appex（5 项 buildFor* 均为 YES）",
+        f"XiaoShiJi.xcscheme 校验失败（xml_ok={scheme_xml_ok}, has_widget={scheme_has_widget}）",
+    )
+
+    # 全仓防回归红线 1：Sources/ 下全部 Swift 文件严禁 .monospacedDigit( 调用
     all_source_swift = sorted((ROOT / "Sources").rglob("*.swift"))
     monospaced_hits: list[str] = []
+    # 全仓防回归红线 2：SwiftUI .frame(...) 严禁混用固定宽高 (width/height) 与弹性范围 (min*/ideal*/max*)
+    fixed_frame_keys = {"width", "height"}
+    flex_frame_keys = {"minWidth", "idealWidth", "maxWidth", "minHeight", "idealHeight", "maxHeight"}
+    mixed_frame_hits: list[str] = []
+
+    def _split_top_level_args(arg_str: str) -> list[str]:
+        parts: list[str] = []
+        buf: list[str] = []
+        depth = 0
+        for ch in arg_str:
+            if ch in "([{":
+                depth += 1
+                buf.append(ch)
+            elif ch in ")]}":
+                depth = max(0, depth - 1)
+                buf.append(ch)
+            elif ch == "," and depth == 0:
+                parts.append("".join(buf))
+                buf = []
+            else:
+                buf.append(ch)
+        if buf:
+            parts.append("".join(buf))
+        return parts
+
     for path in all_source_swift:
         raw = path.read_text(encoding="utf-8")
         code_only = _SWIFT_TOKEN_RE.sub(lambda m: "\n" * m.group(0).count("\n"), raw)
@@ -1122,10 +1295,40 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         for lineno, line in enumerate(code_only.splitlines(), start=1):
             if re.search(r"\.\s*monospacedDigit\s*\(", line):
                 monospaced_hits.append(f"{rel}:{lineno}")
+
+        for m in re.finditer(r"\.\s*frame\s*\(", code_only):
+            idx = m.end()
+            depth = 1
+            n_code = len(code_only)
+            while idx < n_code and depth > 0:
+                ch = code_only[idx]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                idx += 1
+            if depth != 0:
+                continue
+            args_str = code_only[m.end() : idx - 1]
+            labels: set[str] = set()
+            for part in _split_top_level_args(args_str):
+                lm = re.match(r"^\s*([A-Za-z_]\w*)\s*:", part)
+                if lm:
+                    labels.add(lm.group(1))
+            if (labels & fixed_frame_keys) and (labels & flex_frame_keys):
+                lineno = code_only.count("\n", 0, m.start()) + 1
+                bad_keys = sorted(labels & (fixed_frame_keys | flex_frame_keys))
+                mixed_frame_hits.append(f"{rel}:{lineno}({','.join(bad_keys)})")
+
     check(
         not monospaced_hits,
         f"Sources/ 全部 {len(all_source_swift)} 个 Swift 文件零 .monospacedDigit( 调用（手绘数字防回归红线通过）",
         f"检出 {len(monospaced_hits)} 处禁止的 .monospacedDigit( 调用（会导致手绘字体数字回退系统字体）: {', '.join(monospaced_hits)}",
+    )
+    check(
+        not mixed_frame_hits,
+        f"Sources/ 全部 {len(all_source_swift)} 个 Swift 文件零 SwiftUI .frame(...) 混用固定/弹性参数（防错红线通过）",
+        f"检出 {len(mixed_frame_hits)} 处禁止的 .frame(...) 混用 width/height 与 min*/ideal*/max* 参数: {', '.join(mixed_frame_hits)}",
     )
 
 
@@ -1141,7 +1344,7 @@ def main() -> int:
     check_resources()
     print("[4] Swift 源文件体检")
     check_swift()
-    print("[5] Grug v3：字体 cmap、Lottie、pbxproj、双小组件与手绘红线")
+    print("[5] Grug v4：字体 cmap、Lottie、pbxproj、AppIcon、双小组件与防回归红线")
     check_grug_integration(entries)
 
     print("\n".join(notes))

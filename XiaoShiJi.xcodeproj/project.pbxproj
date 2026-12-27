@@ -65,9 +65,12 @@
 		C9D0E1F2A3B4C5D6E7F8A912 /* JournalPhotoStore.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = C9D0E1F2A3B4C5D6E7F8A902 /* JournalPhotoStore.swift */; };
 		C9D0E1F2A3B4C5D6E7F8A913 /* PhotoStackView.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = C9D0E1F2A3B4C5D6E7F8A903 /* PhotoStackView.swift */; };
 		C9D0E1F2A3B4C5D6E7F8A914 /* XiaoShiJiCalendarWidget.swift in Sources-widget */ = {isa = PBXBuildFile; fileRef = C9D0E1F2A3B4C5D6E7F8A904 /* XiaoShiJiCalendarWidget.swift */; };
-		D0E1F2A3B4C5D6E7F8A9B011 /* FallingPebblesView.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = D0E1F2A3B4C5D6E7F8A9B001 /* FallingPebblesView.swift */; };
 		D943D800ADF4BC61D66DC099 /* XiaoShiJiWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FF0A5B22191CF2E1B3C39C3A /* XiaoShiJiWidget.appex */; settings = { ATTRIBUTES = ( RemoveHeadersOnCopy, ); }; };
 		DC905A27E74D0139ED119428 /* DoodlePad.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 879D0D23F7D2113121680D57 /* DoodlePad.swift */; };
+		E1F2A3B4C5D6E7F8A9B0C121 /* WidgetKit.framework in Frameworks-app */ = {isa = PBXBuildFile; fileRef = E1F2A3B4C5D6E7F8A9B0C101 /* WidgetKit.framework */; };
+		E1F2A3B4C5D6E7F8A9B0C122 /* WidgetKit.framework in Frameworks-widget */ = {isa = PBXBuildFile; fileRef = E1F2A3B4C5D6E7F8A9B0C101 /* WidgetKit.framework */; };
+		E1F2A3B4C5D6E7F8A9B0C123 /* SwiftUI.framework in Frameworks-widget */ = {isa = PBXBuildFile; fileRef = E1F2A3B4C5D6E7F8A9B0C102 /* SwiftUI.framework */; };
+		E1F2A3B4C5D6E7F8A9B0C124 /* AppIntents.framework in Frameworks-widget */ = {isa = PBXBuildFile; fileRef = E1F2A3B4C5D6E7F8A9B0C103 /* AppIntents.framework */; };
 		F546A9CA9A3BEAC614ACCEB0 /* ReminderScheduler.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = DABB7E285A98772AC5167118 /* ReminderScheduler.swift */; };
 		FAC392C2671EF4C754A67FE4 /* DoodleInk.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */; };
 		FB3576CF6DAF5AAF50760F1A /* Wisdom.swift in Sources-app */ = {isa = PBXBuildFile; fileRef = 56C69190850FB30BE049C831 /* Wisdom.swift */; };
@@ -148,9 +151,11 @@
 		C9D0E1F2A3B4C5D6E7F8A902 /* JournalPhotoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalPhotoStore.swift; sourceTree = "<group>"; };
 		C9D0E1F2A3B4C5D6E7F8A903 /* PhotoStackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoStackView.swift; sourceTree = "<group>"; };
 		C9D0E1F2A3B4C5D6E7F8A904 /* XiaoShiJiCalendarWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaoShiJiCalendarWidget.swift; sourceTree = "<group>"; };
-		D0E1F2A3B4C5D6E7F8A9B001 /* FallingPebblesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FallingPebblesView.swift; sourceTree = "<group>"; };
 		DABB7E285A98772AC5167118 /* ReminderScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReminderScheduler.swift; sourceTree = "<group>"; };
 		DB04E09E0E64C87EED13214C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		E1F2A3B4C5D6E7F8A9B0C101 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		E1F2A3B4C5D6E7F8A9B0C102 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
+		E1F2A3B4C5D6E7F8A9B0C103 /* AppIntents.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppIntents.framework; path = System/Library/Frameworks/AppIntents.framework; sourceTree = SDKROOT; };
 		EDE2E4C3827C1D525A39E0A5 /* WisdomLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WisdomLibrary.swift; sourceTree = "<group>"; };
 		EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DoodleInk.swift; sourceTree = "<group>"; };
 		F46E0CB4CB5FEE42C2895994 /* TodayScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayScreen.swift; sourceTree = "<group>"; };
@@ -162,6 +167,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = "2147483647";
 			files = (
+				E1F2A3B4C5D6E7F8A9B0C121 /* WidgetKit.framework in Frameworks-app */,
 			);
 			runOnlyForDeploymentPostprocessing = "0";
 		};
@@ -169,6 +175,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = "2147483647";
 			files = (
+				E1F2A3B4C5D6E7F8A9B0C122 /* WidgetKit.framework in Frameworks-widget */,
+				E1F2A3B4C5D6E7F8A9B0C123 /* SwiftUI.framework in Frameworks-widget */,
+				E1F2A3B4C5D6E7F8A9B0C124 /* AppIntents.framework in Frameworks-widget */,
 			);
 			runOnlyForDeploymentPostprocessing = "0";
 		};
@@ -227,7 +236,6 @@
 				079EBC1371F239E33C27C2BC /* DoodleCanvas.swift */,
 				EFE94E3E838B8EA32BCFA2D0 /* DoodleInk.swift */,
 				879D0D23F7D2113121680D57 /* DoodlePad.swift */,
-				D0E1F2A3B4C5D6E7F8A9B001 /* FallingPebblesView.swift */,
 				C9D0E1F2A3B4C5D6E7F8A901 /* GrugCalendarSheet.swift */,
 				B8C9D0E1F2A3B4C5D6E7F802 /* GrugControls.swift */,
 				B8C9D0E1F2A3B4C5D6E7F803 /* GrugStatusBar.swift */,
@@ -321,8 +329,19 @@
 				3C85DC7A65E41AEE75083FE0 /* Sources */,
 				9031DAC2915D1D1F08DAAB6C /* Resources */,
 				64BE8BE904DED5ED0C637F63 /* PrivacyInfo.xcprivacy */,
+				E1F2A3B4C5D6E7F8A9B0C110 /* Frameworks */,
 				B7983BE900AD4EE630A4D079 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		E1F2A3B4C5D6E7F8A9B0C110 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				E1F2A3B4C5D6E7F8A9B0C103 /* AppIntents.framework */,
+				E1F2A3B4C5D6E7F8A9B0C102 /* SwiftUI.framework */,
+				E1F2A3B4C5D6E7F8A9B0C101 /* WidgetKit.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -457,7 +476,6 @@
 				79FB90D073F3550712BA0492 /* DoodleCanvas.swift in Sources-app */,
 				FAC392C2671EF4C754A67FE4 /* DoodleInk.swift in Sources-app */,
 				DC905A27E74D0139ED119428 /* DoodlePad.swift in Sources-app */,
-				D0E1F2A3B4C5D6E7F8A9B011 /* FallingPebblesView.swift in Sources-app */,
 				C9D0E1F2A3B4C5D6E7F8A911 /* GrugCalendarSheet.swift in Sources-app */,
 				B8C9D0E1F2A3B4C5D6E7F823 /* GrugControls.swift in Sources-app */,
 				B8C9D0E1F2A3B4C5D6E7F824 /* GrugStatusBar.swift in Sources-app */,

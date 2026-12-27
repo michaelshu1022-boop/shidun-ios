@@ -83,7 +83,7 @@ struct DoodlePad: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: style == .inlineGrug ? 4 : 8) {
             canvasStage
             if isEditable && showsToolbar {
                 toolbarStrip
@@ -110,7 +110,7 @@ struct DoodlePad: View {
         }
     }
 
-    // MARK: - 画布舞台（inlineGrug 无边框纯纸面）
+    // MARK: - 画布舞台（inlineGrug 大画布纯纸面，带极轻手绘可画边界提示）
 
     private var canvasStage: some View {
         ZStack {
@@ -162,6 +162,15 @@ struct DoodlePad: View {
                     wobble: 2.6,
                     seed: 0.6
                 )
+                .allowsHitTesting(false)
+            } else if isEditable {
+                SketchFrame(wobble: 1.8, seed: 2.3)
+                    .stroke(
+                        palette.ink.opacity(0.15),
+                        style: StrokeStyle(lineWidth: 1.05, lineCap: .round, lineJoin: .round, dash: [5, 5])
+                    )
+                    .padding(1)
+                    .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -241,7 +250,7 @@ struct DoodlePad: View {
     // MARK: - 极轻手绘工具条
 
     private var toolbarStrip: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: style == .inlineGrug ? 4 : 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(PenTool.allCases) { item in
@@ -252,7 +261,7 @@ struct DoodlePad: View {
                     }
                 }
                 .padding(.horizontal, 2)
-                .padding(.vertical, 2)
+                .padding(.vertical, 1)
             }
 
             HStack(spacing: 4) {
@@ -296,17 +305,17 @@ struct DoodlePad: View {
                 }
             }
         }
-        .padding(.horizontal, style == .inlineGrug ? 8 : 0)
-        .padding(.vertical, style == .inlineGrug ? 6 : 2)
+        .padding(.horizontal, style == .inlineGrug ? 6 : 0)
+        .padding(.vertical, style == .inlineGrug ? 4 : 2)
         .background {
             if style == .inlineGrug {
                 SketchCardBackground(
-                    fill: palette.background.opacity(0.90),
+                    fill: palette.background.opacity(0.92),
                     border: palette.ink.opacity(0.20),
-                    lineWidth: 1.3,
+                    lineWidth: 1.25,
                     seed: 5.4
                 )
-                .shadow(color: palette.ink.opacity(palette.isDark ? 0.22 : 0.06), radius: 8, y: 3)
+                .shadow(color: palette.ink.opacity(palette.isDark ? 0.22 : 0.06), radius: 6, y: 2)
             }
         }
     }

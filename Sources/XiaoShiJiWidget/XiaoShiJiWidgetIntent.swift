@@ -70,12 +70,12 @@ struct XiaoShiJiWidgetIntent: WidgetConfigurationIntent {
 
     static let title: LocalizedStringResource = "今日小石配置"
 
-    static let description = IntentDescription("为当前小组件单独挑选纸面颜色，并选择是否展示当日手绘涂鸦。")
+    static let description = IntentDescription("为当前小组件单独挑选纸面颜色，并选择是否展示当日手绘涂鸦与照片。")
 
     @Parameter(title: "纸面颜色", default: .followApp)
     var surface: WidgetSurfaceOption
 
-    @Parameter(title: "展示当日涂鸦", default: true)
+    @Parameter(title: "展示当日涂鸦与照片", default: true)
     var showsDoodle: Bool
 
     init() {}
