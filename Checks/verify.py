@@ -45,26 +45,31 @@ def check(condition: bool, ok_text: str, bad_text: str) -> None:
 
 LIB = ROOT / "Sources" / "Shared" / "Content" / "WisdomLibrary.swift"
 THEMES = {"action", "mood", "selfKindMy", "rest", "bond", "days", "step", "humor"}
-PATTERN = re.compile(r'\(\s*\.(\w+)\s*,\s*"((?:[^"\\]|\\.)*)"\s*\),')
+PATTERN = re.compile(
+    r'(?:Seed)?\(\s*\.(\w+)\s*,\s*"((?:[^"\\]|\\.)*)"'
+    r'(?:\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)")?\s*\),'
+)
 
 
-def load_library() -> list[tuple[str, str]]:
+def load_library() -> list[tuple[str, str, str, str]]:
     text = LIB.read_text(encoding="utf-8")
     # 去掉 // 注释行，避免把说明文字里的引号当语录
     body = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("//"))
-    return [(m.group(1), m.group(2)) for m in PATTERN.finditer(body)]
+    return [(m.group(1), m.group(2), m.group(3) or "", m.group(4) or "") for m in PATTERN.finditer(body)]
 
 
-def check_library() -> list[tuple[str, str]]:
+def check_library() -> list[tuple[str, str, str, str]]:
     entries = load_library()
-    texts = [t for _, t in entries]
-    check(len(entries) >= 100, f"语录 {len(entries)} 条（要求 ≥ 100）", f"语录只有 {len(entries)} 条")
+    texts = [t for _, t, _, _ in entries]
+    classics_count = sum(1 for _, _, _, src in entries if src)
+    check(len(entries) >= 100, f"语录 {len(entries)} 条（要求 ≥ 100，含四书五经 {classics_count} 条）", f"语录只有 {len(entries)} 条")
+    check(classics_count >= 70, f"四书五经精选 {classics_count} 条且均附白话小注与出处", f"四书五经条目不足: {classics_count}")
     check(len(set(texts)) == len(texts), "语录无重复", "语录里有重复句子")
-    bad_theme = sorted({t for t, _ in entries if t not in THEMES})
+    bad_theme = sorted({t for t, _, _, _ in entries if t not in THEMES})
     check(not bad_theme, "分类都在枚举里", f"出现枚举外的分类: {bad_theme}")
     blank = [t for t in texts if not t.strip()]
     check(not blank, "没有空句子", f"有 {len(blank)} 条空句子")
-    # 长度：按汉字数量，不超过 42（语言规范里的上限），平均不超过 24
+    # 长度：按汉字数量，不超过 42（语言规范里的上限）
     lengths = [len(t) for t in texts]
     too_long = [(t, len(t)) for t in texts if len(t) > 42]
     check(not too_long, f"最长 {max(lengths)} 字，均在 42 字内", f"有 {len(too_long)} 条超过 42 字: {too_long[:3]}")
@@ -73,7 +78,12 @@ def check_library() -> list[tuple[str, str]]:
     check(all(any(ch in t for ch in "，。、？！") for t in texts), "每条都有标点", "有条目没有标点")
     # 禁用词体检：翻译腔/鸡汤常见壳子
     banned = ["人生", "命运", "意义", "格局", "加油", "正能量", "蜕变", "愿我们", "相信自己", "每个人"]
-    hits = [(t, w) for t in texts for w in banned if w in t]
+    hits = [
+        (t, w)
+        for _, t, g, _ in entries
+        for w in banned
+        if w in t or w in g
+    ]
     check(not hits, "未出现禁用词表里的词", f"出现禁用词: {hits[:5]}")
     return entries
 
@@ -663,14 +673,15 @@ def check_grug_integration(entries: list[tuple[str, str]]) -> None:
         missing_glyphs = sorted(
             {
                 ch
-                for _, quote in entries
-                for ch in quote
+                for _, quote, gloss, source in entries
+                for segment in (quote, gloss, source)
+                for ch in segment
                 if not ch.isspace() and ord(ch) not in cmap_codepoints
             }
         )
         check(
             not missing_glyphs,
-            f"WisdomLibrary 全部 {len(entries)} 条语录的每个汉字与标点 100% 被 {font_name} cmap 表覆盖",
+            f"WisdomLibrary 全部 {len(entries)} 条语录（含白话小注与典籍出处）100% 被 {font_name} cmap 表覆盖",
             f"{font_name} cmap 缺少语录字符（{len(missing_glyphs)} 个）: {''.join(missing_glyphs[:20])}",
         )
     check(font_license.is_file(), "字体开源协议 Resources/Fonts/LICENSE-OFL.txt 存在", "缺少 Resources/Fonts/LICENSE-OFL.txt")

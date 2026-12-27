@@ -873,39 +873,51 @@ struct TodayScreen: View {
                 .frame(width: 72, height: 3)
                 .padding(.bottom, 2)
 
-            Text(activeWisdom.text)
-                .font(GrugFont.statementFont(for: activeWisdom.text))
-                .lineSpacing(GrugFont.lineSpacing(for: statementRole))
-                .tracking(GrugFont.tracking(for: statementRole))
-                .foregroundStyle(palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityHint("长按可抄下来、听朗读或做成分享卡片")
-                .contentTransition(.opacity)
-                .contextMenu {
-                    Button {
-                        copyActiveWisdom()
-                    } label: {
-                        Label("抄下来", systemImage: "doc.on.doc")
-                    }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(activeWisdom.text)
+                    .font(GrugFont.statementFont(for: activeWisdom.text))
+                    .lineSpacing(GrugFont.lineSpacing(for: statementRole))
+                    .tracking(GrugFont.tracking(for: statementRole))
+                    .foregroundStyle(palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentTransition(.opacity)
 
-                    Button {
-                        speaker.toggle(activeWisdom.text)
-                    } label: {
-                        Label(
-                            isSpeakingActiveQuote ? "停下来" : "念给我听",
-                            systemImage: isSpeakingActiveQuote ? "speaker.slash" : "speaker.wave.2"
-                        )
-                    }
-
-                    Button {
-                        openShareSheet()
-                    } label: {
-                        Label("做成分享卡片", systemImage: "square.and.arrow.up")
-                    }
+                if let gloss = activeWisdom.gloss, !gloss.isEmpty {
+                    Text(gloss)
+                        .grugText(.body)
+                        .foregroundStyle(palette.ink.opacity(0.68))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentTransition(.opacity)
                 }
+            }
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHint("长按可抄下来、听朗读或做成分享卡片")
+            .contextMenu {
+                Button {
+                    copyActiveWisdom()
+                } label: {
+                    Label("抄下来", systemImage: "doc.on.doc")
+                }
+
+                Button {
+                    speaker.toggle(activeWisdom.text)
+                } label: {
+                    Label(
+                        isSpeakingActiveQuote ? "停下来" : "念给我听",
+                        systemImage: isSpeakingActiveQuote ? "speaker.slash" : "speaker.wave.2"
+                    )
+                }
+
+                Button {
+                    openShareSheet()
+                } label: {
+                    Label("做成分享卡片", systemImage: "square.and.arrow.up")
+                }
+            }
 
             if isSpeakingActiveQuote {
                 Button {
@@ -929,8 +941,8 @@ struct TodayScreen: View {
                 .accessibilityLabel("停止朗读当前语录")
             }
 
-            // 极简纯手写落款「小石记 M.d」（无系统等宽数字、无分类标签、极微妙手写倾角）
-            Text("小石记 \(Self.dotDate(selectedDate))")
+            // 方案 B 极简纯手写落款：「《出处》 · 小石记 M.d」或「小石记 M.d」
+            Text(signatureLine)
                 .font(GrugFont.caption)
                 .foregroundStyle(palette.soft.opacity(0.88))
                 .rotationEffect(.degrees(Self.dateTiltDegrees(forDayNumber: activeDayNumber) * 0.7))
@@ -939,6 +951,14 @@ struct TodayScreen: View {
             noteSection
                 .padding(.top, 2)
         }
+    }
+
+    private var signatureLine: String {
+        let base = "小石记 \(Self.dotDate(selectedDate))"
+        if let source = activeWisdom.source, !source.isEmpty {
+            return "\(source) · \(base)"
+        }
+        return base
     }
 
     private var noteSection: some View {
@@ -1209,6 +1229,8 @@ struct TodayScreen: View {
         }
         return ShareCardContent(
             wisdomText: activeWisdom.text,
+            wisdomGloss: activeWisdom.gloss,
+            wisdomSource: activeWisdom.source,
             themeTitle: "",
             dateLine: DateLabels.fullDay(selectedDate),
             noteText: displayNote,
@@ -1229,7 +1251,14 @@ struct TodayScreen: View {
     }
 
     private func copyActiveWisdom() {
-        UIPasteboard.general.string = activeWisdom.text
+        var lines: [String] = [activeWisdom.text]
+        if let gloss = activeWisdom.gloss, !gloss.isEmpty {
+            lines.append(gloss)
+        }
+        if let source = activeWisdom.source, !source.isEmpty {
+            lines.append("—— \(source)")
+        }
+        UIPasteboard.general.string = lines.joined(separator: "\n")
         if preferences.hapticsEnabled {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }

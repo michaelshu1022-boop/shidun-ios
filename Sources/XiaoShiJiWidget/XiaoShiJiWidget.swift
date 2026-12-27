@@ -35,6 +35,8 @@ struct WisdomEntry: TimelineEntry, Sendable {
     let date: Date
     let dayNumber: Int
     let text: String
+    let gloss: String?
+    let source: String?
     let dayLabel: String
     let compactDateLabel: String
     let surface: PaperSurface
@@ -42,6 +44,34 @@ struct WisdomEntry: TimelineEntry, Sendable {
     let photoSlots: [WidgetPhotoSlot]
     let totalPhotoCount: Int
     let showsDoodle: Bool
+
+    init(
+        date: Date,
+        dayNumber: Int,
+        text: String,
+        gloss: String? = nil,
+        source: String? = nil,
+        dayLabel: String,
+        compactDateLabel: String,
+        surface: PaperSurface,
+        doodlePath: String?,
+        photoSlots: [WidgetPhotoSlot],
+        totalPhotoCount: Int,
+        showsDoodle: Bool
+    ) {
+        self.date = date
+        self.dayNumber = dayNumber
+        self.text = text
+        self.gloss = gloss
+        self.source = source
+        self.dayLabel = dayLabel
+        self.compactDateLabel = compactDateLabel
+        self.surface = surface
+        self.doodlePath = doodlePath
+        self.photoSlots = photoSlots
+        self.totalPhotoCount = totalPhotoCount
+        self.showsDoodle = showsDoodle
+    }
 
     /// 兼容读取顶层单图路径。
     var photoPath: String? {
@@ -51,6 +81,22 @@ struct WisdomEntry: TimelineEntry, Sendable {
     /// Grug 风格极简点分日期（如 `5.11` / `12.27`），用于左下角手写落款 `小石记 · M.d`。
     var dotDateLabel: String {
         compactDateLabel.replacingOccurrences(of: "/", with: ".")
+    }
+
+    /// 方案 B 落款：有出处时呈现 `《大学》 · 小石记 12.27`，否则 `小石记 · 12.27`。
+    var signatureLabel: String {
+        if let source, !source.isEmpty {
+            return "\(source) · 小石记 \(dotDateLabel)"
+        }
+        return "小石记 · \(dotDateLabel)"
+    }
+
+    /// 紧凑落款（小号小组件）：有出处时呈现 `《大学》 · 12.27`。
+    var compactSignatureLabel: String {
+        if let source, !source.isEmpty {
+            return "\(source) · \(dotDateLabel)"
+        }
+        return "小石记 · \(dotDateLabel)"
     }
 
     /// 当日公历日期号（如 `"27"`），用于锁屏圆形小组件。
@@ -76,6 +122,8 @@ struct WisdomProvider: AppIntentTimelineProvider {
             date: now,
             dayNumber: daily.dayNumber(of: now),
             text: first.text,
+            gloss: first.gloss,
+            source: first.source,
             dayLabel: DateLabels.day(now),
             compactDateLabel: DateLabels.compactDay(now),
             surface: .lavender,
@@ -105,6 +153,8 @@ struct WisdomProvider: AppIntentTimelineProvider {
                 date: item.date,
                 dayNumber: dayNum,
                 text: item.wisdom.text,
+                gloss: item.wisdom.gloss,
+                source: item.wisdom.source,
                 dayLabel: DateLabels.day(item.date),
                 compactDateLabel: DateLabels.compactDay(item.date),
                 surface: resolvedSurface,
@@ -132,6 +182,8 @@ struct WisdomProvider: AppIntentTimelineProvider {
             date: date,
             dayNumber: dayNum,
             text: wisdom.text,
+            gloss: wisdom.gloss,
+            source: wisdom.source,
             dayLabel: DateLabels.day(date),
             compactDateLabel: DateLabels.compactDay(date),
             surface: resolvedSurface,
@@ -616,7 +668,7 @@ struct XiaoShiJiWidgetEntryView: View {
                             .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
                             .accessibilityHidden(true)
 
-                        Text("小石记 · \(entry.dotDateLabel)")
+                        Text(entry.compactSignatureLabel)
                             .font(GrugFont.micro)
                             .foregroundStyle(palette.soft)
                             .lineLimit(1)
@@ -651,7 +703,7 @@ struct XiaoShiJiWidgetEntryView: View {
                             .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
                             .accessibilityHidden(true)
 
-                        Text("小石记 · \(entry.dotDateLabel)")
+                        Text(entry.compactSignatureLabel)
                             .font(GrugFont.micro)
                             .foregroundStyle(palette.soft)
                             .lineLimit(1)
@@ -788,7 +840,7 @@ struct XiaoShiJiWidgetEntryView: View {
                             .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
                             .accessibilityHidden(true)
 
-                        Text("小石记 · \(entry.dotDateLabel)")
+                        Text(entry.signatureLabel)
                             .font(GrugFont.micro)
                             .foregroundStyle(palette.soft)
                             .lineLimit(1)
@@ -964,16 +1016,29 @@ struct XiaoShiJiWidgetEntryView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: stageHeight)
 
-                    // 下半屏：左对齐大字手写语录 + 手绘细线 + 左下角极简落款 `小石记 · M.d`
-                    Text(entry.text)
-                        .font(GrugFont.widgetLarge)
-                        .lineSpacing(GrugFont.lineSpacing(for: .widgetLarge))
-                        .tracking(GrugFont.tracking(for: .widgetLarge))
-                        .foregroundStyle(palette.ink)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(4)
-                        .minimumScaleFactor(0.76)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // 下半屏：左对齐大字手写经典 + 暖心白话小注 + 手绘细线 + 左下角极简落款
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(entry.text)
+                            .font(GrugFont.widgetLarge)
+                            .lineSpacing(GrugFont.lineSpacing(for: .widgetLarge))
+                            .tracking(GrugFont.tracking(for: .widgetLarge))
+                            .foregroundStyle(palette.ink)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(entry.gloss == nil ? 4 : 3)
+                            .minimumScaleFactor(0.76)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if let gloss = entry.gloss, !gloss.isEmpty {
+                            Text(gloss)
+                                .font(GrugFont.fixed(size: 13.5))
+                                .lineSpacing(3)
+                                .foregroundStyle(palette.ink.opacity(0.68))
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.84)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
 
                     SketchUnderline(seed: 2.1)
                         .stroke(
@@ -991,7 +1056,7 @@ struct XiaoShiJiWidgetEntryView: View {
                             .rotationEffect(.degrees(GrugDailyDoodleKind.tiltDegrees(forDayNumber: entry.dayNumber)))
                             .accessibilityHidden(true)
 
-                        Text("小石记 · \(entry.dotDateLabel)")
+                        Text(entry.signatureLabel)
                             .font(GrugFont.label)
                             .foregroundStyle(palette.soft)
                             .lineLimit(1)

@@ -181,6 +181,8 @@ public enum ShareCardTheme: String, CaseIterable, Identifiable, Sendable {
 
 public struct ShareCardContent: Equatable {
     public var wisdomText: String
+    public var wisdomGloss: String?
+    public var wisdomSource: String?
     public var themeTitle: String
     public var dateLine: String
     public var noteText: String
@@ -190,6 +192,8 @@ public struct ShareCardContent: Equatable {
 
     public init(
         wisdomText: String,
+        wisdomGloss: String? = nil,
+        wisdomSource: String? = nil,
         themeTitle: String = "",
         dateLine: String,
         noteText: String,
@@ -198,6 +202,8 @@ public struct ShareCardContent: Equatable {
         photoCount: Int = 0
     ) {
         self.wisdomText = wisdomText
+        self.wisdomGloss = wisdomGloss
+        self.wisdomSource = wisdomSource
         self.themeTitle = themeTitle
         self.dateLine = dateLine
         self.noteText = noteText
@@ -258,10 +264,16 @@ public struct ShareCardView: View {
     }
 
     private var footerSignature: String {
+        let datePart: String
         if let compact = Self.compactStampDate(from: content.dateLine) {
-            return "小石记 \(compact)"
+            datePart = "小石记 \(compact)"
+        } else {
+            datePart = "小石记"
         }
-        return "小石记"
+        if let source = content.wisdomSource, !source.isEmpty {
+            return "\(source) · \(datePart)"
+        }
+        return datePart
     }
 
     public var body: some View {
@@ -468,7 +480,7 @@ public struct ShareCardView: View {
     // MARK: 手写大语录 + 细手绘下划线
 
     private var statement: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(content.wisdomText)
                 .font(GrugFont.fixed(size: statementSize))
                 .tracking(0.35)
@@ -477,12 +489,23 @@ public struct ShareCardView: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if let gloss = content.wisdomGloss, !gloss.isEmpty {
+                Text(gloss)
+                    .font(GrugFont.fixed(size: hasVisualTop && hasNote ? 12.5 : 14))
+                    .tracking(0.25)
+                    .foregroundStyle(theme.ink.opacity(0.68))
+                    .lineSpacing(4.5)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             SketchUnderline(seed: 0.8)
                 .stroke(
                     theme.ink.opacity(0.52),
                     style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
                 )
                 .frame(width: 112, height: 5)
+                .padding(.top, 2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -175,13 +175,29 @@ struct StoneDetailView: View {
 
     private var statement: some View {
         let text = quoteText
-        return Text(text)
-            .grugStatement(for: text)
-            .foregroundStyle(palette.ink)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .contextMenu {
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(text)
+                .grugStatement(for: text)
+                .foregroundStyle(palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let gloss = wisdom?.gloss, !gloss.isEmpty {
+                Text(gloss)
+                    .grugText(.body)
+                    .foregroundStyle(palette.ink.opacity(0.68))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let source = wisdom?.source, !source.isEmpty {
+                Text(source)
+                    .font(GrugFont.caption)
+                    .foregroundStyle(palette.soft.opacity(0.88))
+            }
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
                 Button {
                     copyQuote(text)
                 } label: {
