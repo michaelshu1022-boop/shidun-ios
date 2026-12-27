@@ -243,22 +243,58 @@ public enum AppGroup {
     // MARK: - UserDefaults 双通道兜底（防止真机文件保护属性导致 chronod 读盘失败）
 
     private static let doodleColorModeKey = "xiaoshiji.widgetDoodleColorMode.v1"
+    private static let doodleCanvasRectKey = "xiaoshiji.widgetDoodleCanvasRect.v1"
+    private static let lastStageSizeKey = "xiaoshiji.widgetLastStageSize.v1"
 
     private struct WidgetDoodleColorModePayload: Codable, Sendable {
         let dayNumber: Int
         let hasCustomColors: Bool
     }
 
+    private struct WidgetDoodleCanvasRectPayload: Codable, Sendable {
+        let dayNumber: Int
+        let rect: WidgetDoodleCanvasRect
+    }
+
+    private struct WidgetStageSizePayload: Codable, Sendable {
+        let width: Double
+        let height: Double
+    }
+
     private struct WidgetDoodleFallbackPayload: Codable, Sendable {
         let dayNumber: Int
         let pngData: Data
         let hasCustomColors: Bool?
+        let canvasRect: WidgetDoodleCanvasRect?
     }
 
     private struct WidgetPhotosFallbackPayload: Codable, Sendable {
         let dayNumber: Int
         let manifest: WidgetPhotoManifest
         let imagesByIndex: [Int: Data]
+    }
+
+    /// 持久化主屏最近一次实际创作舞台尺寸（pt），确保涂鸦与照片在小组件里拥有 1:1 对齐的原始坐标系。
+    public static func saveLastStageSize(width: Double, height: Double) {
+        guard width.isFinite, height.isFinite, width > 40, height > 40 else { return }
+        guard resolved.containerURL != nil else { return }
+        let payload = WidgetStageSizePayload(width: width, height: height)
+        if let encoded = try? JSONEncoder().encode(payload) {
+            defaults.set(encoded, forKey: lastStageSizeKey)
+        }
+    }
+
+    /// 读取最近一次主屏创作舞台尺寸（pt）。
+    public static func loadLastStageSize() -> (width: Double, height: Double)? {
+        for store in readableDefaultsSuites() {
+            if let raw = store.data(forKey: lastStageSizeKey),
+               let payload = try? JSONDecoder().decode(WidgetStageSizePayload.self, from: raw),
+               payload.width.isFinite, payload.height.isFinite,
+               payload.width > 40, payload.height > 40 {
+                return (payload.width, payload.height)
+            }
+        }
+        return nil
     }
 
     /// 记录当日涂鸦是否包含用户主动挑选的彩墨笔画（用于桌面小组件决定原色渲染还是随纸面模板着色）。
@@ -288,15 +324,57 @@ public enum AppGroup {
         return false
     }
 
+    /// 记录或清空当日涂鸦在主屏统一画布中的精确坐标矩形，供小组件 1:1 还原涂鸦与拍立得照片的相对位置。
+    public static func setWidgetDoodleCanvasRect(_ rect: WidgetDoodleCanvasRect?, dayNumber: Int) {
+        guard resolved.containerURL != nil else { return }
+        let store = defaults
+        if let rect, rect.isValid {
+            let payload = WidgetDoodleCanvasRectPayload(dayNumber: dayNumber, rect: rect)
+            if let encoded = try? JSONEncoder().encode(payload) {
+                store.set(encoded, forKey: doodleCanvasRectKey)
+            }
+        } else if let existingRaw = store.data(forKey: doodleCanvasRectKey),
+                  let existing = try? JSONDecoder().decode(WidgetDoodleCanvasRectPayload.self, from: existingRaw),
+                  existing.dayNumber == dayNumber {
+            store.removeObject(forKey: doodleCanvasRectKey)
+        }
+    }
+
+    /// 读取指定日期涂鸦在主屏统一画布中的精确坐标矩形。
+    public static func widgetDoodleCanvasRect(dayNumber: Int) -> WidgetDoodleCanvasRect? {
+        for store in readableDefaultsSuites() {
+            if let raw = store.data(forKey: doodleCanvasRectKey),
+               let payload = try? JSONDecoder().decode(WidgetDoodleCanvasRectPayload.self, from: raw),
+               payload.dayNumber == dayNumber,
+               payload.rect.isValid {
+                return payload.rect
+            }
+            if let raw = store.data(forKey: doodleFallbackKey),
+               let payload = try? JSONDecoder().decode(WidgetDoodleFallbackPayload.self, from: raw),
+               payload.dayNumber == dayNumber,
+               let rect = payload.canvasRect,
+               rect.isValid {
+                return rect
+            }
+        }
+        return nil
+    }
+
     /// 写入或清空当日涂鸦 PNG 的共享 UserDefaults 兜底副本（仅保留最新一天，体积约 10–35KB）。
-    public static func saveWidgetDoodleFallback(_ pngData: Data?, dayNumber: Int, hasCustomColors: Bool = false) {
+    public static func saveWidgetDoodleFallback(
+        _ pngData: Data?,
+        dayNumber: Int,
+        hasCustomColors: Bool = false,
+        canvasRect: WidgetDoodleCanvasRect? = nil
+    ) {
         guard resolved.containerURL != nil else { return }
         let store = defaults
         if let pngData, !pngData.isEmpty {
             let payload = WidgetDoodleFallbackPayload(
                 dayNumber: dayNumber,
                 pngData: pngData,
-                hasCustomColors: hasCustomColors
+                hasCustomColors: hasCustomColors,
+                canvasRect: canvasRect
             )
             if let encoded = try? JSONEncoder().encode(payload) {
                 store.set(encoded, forKey: doodleFallbackKey)
@@ -420,6 +498,41 @@ public enum WidgetReloadScheduler {
 }
 #endif
 
+/// 桌面小组件涂鸦在主屏统一创作舞台中的精确坐标矩形（零 UIKit 依赖），
+/// 用于将涂鸦与拍立得照片按 1:1 原始相对空间关系投影到小组件中。
+public struct WidgetDoodleCanvasRect: Codable, Hashable, Sendable {
+    public var canvasWidth: Double
+    public var canvasHeight: Double
+    public var minX: Double
+    public var minY: Double
+    public var width: Double
+    public var height: Double
+
+    public var isValid: Bool {
+        canvasWidth.isFinite && canvasHeight.isFinite
+            && minX.isFinite && minY.isFinite
+            && width.isFinite && height.isFinite
+            && canvasWidth > 40 && canvasHeight > 40
+            && width > 0.5 && height > 0.5
+    }
+
+    public init(
+        canvasWidth: Double,
+        canvasHeight: Double,
+        minX: Double,
+        minY: Double,
+        width: Double,
+        height: Double
+    ) {
+        self.canvasWidth = canvasWidth
+        self.canvasHeight = canvasHeight
+        self.minX = minX
+        self.minY = minY
+        self.width = width
+        self.height = height
+    }
+}
+
 /// 桌面小组件单张照片的轻量排布元数据（零 UIKit 依赖）。
 public struct WidgetPhotoSlotMeta: Codable, Hashable, Sendable {
     public var index: Int
@@ -428,6 +541,7 @@ public struct WidgetPhotoSlotMeta: Codable, Hashable, Sendable {
     public var normY: Double
     public var angle: Double
     public var isScattered: Bool
+    public var stackGroupID: String?
 
     public init(
         index: Int,
@@ -435,7 +549,8 @@ public struct WidgetPhotoSlotMeta: Codable, Hashable, Sendable {
         normX: Double = 0,
         normY: Double = 0,
         angle: Double = 0,
-        isScattered: Bool = false
+        isScattered: Bool = false,
+        stackGroupID: String? = nil
     ) {
         self.index = index
         self.filename = filename
@@ -443,6 +558,7 @@ public struct WidgetPhotoSlotMeta: Codable, Hashable, Sendable {
         self.normY = normY
         self.angle = angle
         self.isScattered = isScattered
+        self.stackGroupID = stackGroupID
     }
 }
 

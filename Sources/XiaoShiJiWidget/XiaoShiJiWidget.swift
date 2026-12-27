@@ -30,6 +30,25 @@ struct WidgetPhotoSlot: Hashable, Sendable {
     let normY: Double
     let angle: Double
     let isScattered: Bool
+    let stackGroupID: String?
+
+    init(
+        slotIndex: Int,
+        path: String,
+        normX: Double,
+        normY: Double,
+        angle: Double,
+        isScattered: Bool,
+        stackGroupID: String? = nil
+    ) {
+        self.slotIndex = slotIndex
+        self.path = path
+        self.normX = normX
+        self.normY = normY
+        self.angle = angle
+        self.isScattered = isScattered
+        self.stackGroupID = stackGroupID
+    }
 }
 
 struct WisdomEntry: TimelineEntry, Sendable {
@@ -43,6 +62,7 @@ struct WisdomEntry: TimelineEntry, Sendable {
     let surface: PaperSurface
     let doodlePath: String?
     let doodleHasCustomColors: Bool
+    let doodleCanvasRect: WidgetDoodleCanvasRect?
     let photoSlots: [WidgetPhotoSlot]
     let totalPhotoCount: Int
     let showsDoodle: Bool
@@ -58,6 +78,7 @@ struct WisdomEntry: TimelineEntry, Sendable {
         surface: PaperSurface,
         doodlePath: String?,
         doodleHasCustomColors: Bool = false,
+        doodleCanvasRect: WidgetDoodleCanvasRect? = nil,
         photoSlots: [WidgetPhotoSlot],
         totalPhotoCount: Int,
         showsDoodle: Bool
@@ -72,6 +93,7 @@ struct WisdomEntry: TimelineEntry, Sendable {
         self.surface = surface
         self.doodlePath = doodlePath
         self.doodleHasCustomColors = doodleHasCustomColors
+        self.doodleCanvasRect = doodleCanvasRect
         self.photoSlots = photoSlots
         self.totalPhotoCount = totalPhotoCount
         self.showsDoodle = showsDoodle
@@ -133,6 +155,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
             surface: .lavender,
             doodlePath: nil,
             doodleHasCustomColors: false,
+            doodleCanvasRect: nil,
             photoSlots: [],
             totalPhotoCount: 0,
             showsDoodle: true
@@ -165,6 +188,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
                 surface: resolvedSurface,
                 doodlePath: configuration.showsDoodle ? existingDoodlePath(forDayNumber: dayNum) : nil,
                 doodleHasCustomColors: configuration.showsDoodle ? AppGroup.widgetDoodleHasCustomColors(dayNumber: dayNum) : false,
+                doodleCanvasRect: configuration.showsDoodle ? AppGroup.widgetDoodleCanvasRect(dayNumber: dayNum) : nil,
                 photoSlots: photos.slots,
                 totalPhotoCount: photos.totalCount,
                 showsDoodle: configuration.showsDoodle
@@ -195,6 +219,7 @@ struct WisdomProvider: AppIntentTimelineProvider {
             surface: resolvedSurface,
             doodlePath: configuration.showsDoodle ? existingDoodlePath(forDayNumber: dayNum) : nil,
             doodleHasCustomColors: configuration.showsDoodle ? AppGroup.widgetDoodleHasCustomColors(dayNumber: dayNum) : false,
+            doodleCanvasRect: configuration.showsDoodle ? AppGroup.widgetDoodleCanvasRect(dayNumber: dayNum) : nil,
             photoSlots: photos.slots,
             totalPhotoCount: photos.totalCount,
             showsDoodle: configuration.showsDoodle
@@ -231,7 +256,8 @@ struct WisdomProvider: AppIntentTimelineProvider {
                             normX: item.normX,
                             normY: item.normY,
                             angle: item.angle,
-                            isScattered: item.isScattered
+                            isScattered: item.isScattered,
+                            stackGroupID: item.stackGroupID
                         )
                     )
                 }
@@ -275,7 +301,8 @@ struct WisdomProvider: AppIntentTimelineProvider {
                         normX: item.normX,
                         normY: item.normY,
                         angle: item.angle,
-                        isScattered: item.isScattered
+                        isScattered: item.isScattered,
+                        stackGroupID: item.stackGroupID
                     )
                 }
             if !slots.isEmpty {
@@ -536,13 +563,13 @@ private struct WidgetPolaroidPhoto: View {
     }
 
     var body: some View {
-        let sidePad: CGFloat = isCompact ? 4.5 : 6.5
-        let topPad: CGFloat = isCompact ? 5.0 : 7.0
-        let bottomPad: CGFloat = isCompact ? 10.0 : 14.5
-        let photoW = max(22, width - sidePad * 2)
-        let photoH = max(22, height - topPad - bottomPad)
+        let sidePad: CGFloat = min(isCompact ? 4.5 : 6.5, max(2.0, width * 0.068))
+        let topPad: CGFloat = min(isCompact ? 5.0 : 7.0, max(2.2, height * 0.072))
+        let bottomPad: CGFloat = min(isCompact ? 10.0 : 14.5, max(4.5, height * 0.175))
+        let photoW = max(12, width - sidePad * 2)
+        let photoH = max(12, height - topPad - bottomPad)
         let tapeW = min(width * 0.44, isCompact ? 30 : 44)
-        let tapeH: CGFloat = isCompact ? 8.5 : 11.5
+        let tapeH: CGFloat = min(isCompact ? 8.5 : 11.5, max(4.5, height * 0.12))
         let tapeTilt = tiltDegrees >= 0 ? -4.2 : 4.2
 
         ZStack(alignment: .top) {
@@ -650,11 +677,16 @@ struct XiaoShiJiWidgetEntryView: View {
 
             if hasVisual {
                 VStack(alignment: .leading, spacing: 6) {
-                    smallVisualStage(
-                        photos: photoItems,
-                        doodle: doodleImage,
-                        photoTilt: photoTilt
-                    )
+                    GeometryReader { stageProxy in
+                        smallVisualStage(
+                            photos: photoItems,
+                            doodle: doodleImage,
+                            stageWidth: stageProxy.size.width,
+                            stageHeight: stageProxy.size.height,
+                            photoTilt: photoTilt
+                        )
+                        .frame(width: stageProxy.size.width, height: stageProxy.size.height)
+                    }
                     .frame(maxWidth: .infinity)
                     .frame(height: 62)
 
@@ -727,9 +759,20 @@ struct XiaoShiJiWidgetEntryView: View {
     private func smallVisualStage(
         photos: [LoadedWidgetPhoto],
         doodle: Image?,
+        stageWidth: CGFloat,
+        stageHeight: CGFloat,
         photoTilt: Double
     ) -> some View {
-        if photos.count >= 2 {
+        if !photos.isEmpty, let doodle, let doodleRect = entry.doodleCanvasRect {
+            unifiedCanvasStage(
+                photos: photos,
+                doodle: doodle,
+                doodleRect: doodleRect,
+                stageWidth: stageWidth,
+                stageHeight: stageHeight,
+                isCompact: true
+            )
+        } else if photos.count >= 2 {
             let visible = Array(photos.suffix(2))
             ZStack {
                 ForEach(Array(visible.enumerated()), id: \.offset) { idx, item in
@@ -754,15 +797,16 @@ struct XiaoShiJiWidgetEntryView: View {
                         .accessibilityHidden(true)
                 }
             }
-        } else if let photo = photos.first?.image {
+        } else if let photo = photos.first {
+            let singleTilt = abs(photo.slot.angle) > 0.05 ? photo.slot.angle : photoTilt
             HStack(alignment: .center, spacing: 8) {
                 WidgetPolaroidPhoto(
-                    image: photo,
+                    image: photo.image,
                     palette: palette,
                     dayNumber: entry.dayNumber,
                     width: 52,
                     height: 56,
-                    tiltDegrees: photoTilt,
+                    tiltDegrees: singleTilt,
                     isCompact: true
                 )
 
@@ -863,7 +907,16 @@ struct XiaoShiJiWidgetEntryView: View {
         artHeight: CGFloat,
         photoTilt: Double
     ) -> some View {
-        if photos.count >= 2 {
+        if !photos.isEmpty, let doodle, let doodleRect = entry.doodleCanvasRect {
+            unifiedCanvasStage(
+                photos: photos,
+                doodle: doodle,
+                doodleRect: doodleRect,
+                stageWidth: artWidth,
+                stageHeight: artHeight,
+                isCompact: true
+            )
+        } else if photos.count >= 2 {
             // 多张照片（最多扇形展示 3 张）+ 可选右下角单色涂鸦小贴片
             let visible = Array(photos.suffix(3))
             let cardW = min(max(48, artWidth * 0.64), max(48, artHeight * 0.72))
@@ -899,7 +952,7 @@ struct XiaoShiJiWidgetEntryView: View {
                 }
             }
         } else if let photo = photos.first?.image, let doodle {
-            // 单张照片 + 右下角叠一角单色涂鸦小贴片
+            // 兼容旧版缓存（无画布坐标时兜底）：单张照片 + 右下角涂鸦小贴片
             let cardW = min(max(56, artWidth * 0.78), max(56, artHeight * 0.80))
             let cardH = min(max(60, artHeight * 0.84), cardW * 1.08)
             let badgeSize = min(44, max(32, artWidth * 0.42))
@@ -918,18 +971,19 @@ struct XiaoShiJiWidgetEntryView: View {
 
                 mediumDoodleStamp(doodle: doodle, size: badgeSize)
             }
-        } else if let photo = photos.first?.image {
+        } else if let photo = photos.first {
             // 仅有单张照片：微倾手绘拍立得纸框 + 顶部和纸胶带
             let cardW = min(max(62, artWidth * 0.88), max(62, artHeight * 0.88))
             let cardH = min(max(66, artHeight * 0.90), cardW * 1.08)
+            let singleTilt = abs(photo.slot.angle) > 0.05 ? photo.slot.angle : photoTilt
 
             WidgetPolaroidPhoto(
-                image: photo,
+                image: photo.image,
                 palette: palette,
                 dayNumber: entry.dayNumber,
                 width: cardW,
                 height: cardH,
-                tiltDegrees: photoTilt,
+                tiltDegrees: singleTilt,
                 isCompact: true
             )
             .padding(.top, 3)
@@ -1060,7 +1114,17 @@ struct XiaoShiJiWidgetEntryView: View {
         stageHeight: CGFloat,
         photoTilt: Double
     ) -> some View {
-        if photos.count >= 2 {
+        if !photos.isEmpty, let doodle, let doodleRect = entry.doodleCanvasRect {
+            // 照片 + 涂鸦同台：按主屏统一画布坐标系 1:1 等比投影，完整保留手写文字、箭头与拍立得的真实相对位置与倾角
+            unifiedCanvasStage(
+                photos: photos,
+                doodle: doodle,
+                doodleRect: doodleRect,
+                stageWidth: stageWidth,
+                stageHeight: stageHeight,
+                isCompact: false
+            )
+        } else if photos.count >= 2 {
             // 多张照片（2–4 张）：散落态尽量还原画布坐标与倾角，堆叠态自然扇形摊开让每张都清晰可见；若有涂鸦则同台叠墨
             let visible = Array(photos.suffix(AppGroup.maxWidgetPhotosPerDay))
             let isScattered = visible.contains(where: { $0.slot.isScattered })
@@ -1108,7 +1172,7 @@ struct XiaoShiJiWidgetEntryView: View {
             }
             .padding(.top, 4)
         } else if let photo = photos.first?.image, let doodle {
-            // 既有单张照片又有涂鸦：微倾手绘拍立得照片 + 右侧错落涂鸦拼贴
+            // 兼容旧版缓存（无画布坐标时兜底）：微倾手绘拍立得照片 + 右侧错落涂鸦拼贴
             let cardW = min(max(96, stageWidth * 0.45), max(96, stageHeight * 0.86))
             let cardH = min(max(100, stageHeight * 0.86), cardW * 1.06)
 
@@ -1132,19 +1196,20 @@ struct XiaoShiJiWidgetEntryView: View {
                     .accessibilityHidden(true)
             }
             .padding(.top, 4)
-        } else if let photo = photos.first?.image {
+        } else if let photo = photos.first {
             // 仅有单张照片：宽敞居中手绘拍立得照片 + 顶部半透明和纸胶带 + 右侧当日手绘小印记
             let cardW = min(max(118, stageWidth * 0.56), max(118, stageHeight * 1.06))
             let cardH = min(max(112, stageHeight * 0.86), cardW * 0.96)
+            let singleTilt = abs(photo.slot.angle) > 0.05 ? photo.slot.angle : photoTilt
 
             ZStack {
                 WidgetPolaroidPhoto(
-                    image: photo,
+                    image: photo.image,
                     palette: palette,
                     dayNumber: entry.dayNumber,
                     width: cardW,
                     height: cardH,
-                    tiltDegrees: photoTilt,
+                    tiltDegrees: singleTilt,
                     isCompact: false
                 )
                 .padding(.top, 5)
@@ -1172,6 +1237,185 @@ struct XiaoShiJiWidgetEntryView: View {
             // 均无：新版手绘叠石 + 当日随机手绘小图标
             WidgetLargeEmptyStage(ink: palette.ink, dayNumber: entry.dayNumber)
         }
+    }
+
+    private struct ProjectedCanvasPhoto {
+        let index: Int
+        let image: Image
+        let center: CGPoint
+        let width: CGFloat
+        let height: CGFloat
+        let angle: Double
+        let depth: Int
+        let aabb: CGRect
+    }
+
+    /// 统一坐标系舞台：严格复原主屏 `PhotoStackView` 与 `DoodlePad` 的共享舞台坐标，
+    /// 将所有拍立得照片与涂鸦整体等比缩放到小组件区域，避免照片与手写文字/箭头错位。
+    private func unifiedCanvasStage(
+        photos: [LoadedWidgetPhoto],
+        doodle: Image,
+        doodleRect: WidgetDoodleCanvasRect,
+        stageWidth: CGFloat,
+        stageHeight: CGFloat,
+        isCompact: Bool
+    ) -> some View {
+        let safeStageW = max(1, stageWidth)
+        let safeStageH = max(1, stageHeight)
+        let canvasW = CGFloat(doodleRect.canvasWidth)
+        let canvasH = CGFloat(doodleRect.canvasHeight)
+        let visible = Array(photos.suffix(AppGroup.maxWidgetPhotosPerDay))
+        let isScattered = visible.count > 1 && visible.contains(where: { $0.slot.isScattered })
+        let overflowCount = max(0, entry.totalPhotoCount - visible.count)
+
+        // 与 PhotoStackView.PhotoStageMetrics 完全一致的卡片度量公式
+        let baseWidth = min(176, max(116, min(canvasW * 0.48, canvasH * 0.48)))
+        let inset = max(8, min(10, floor(baseWidth * 0.056)))
+        let pWidth = baseWidth - inset * 2
+        let pHeight = floor(pWidth * 0.80)
+        let chin: CGFloat = baseWidth >= 156 ? 26 : 24
+        let baseHeight = inset + pHeight + chin
+        let layoutScale: CGFloat = isScattered ? 0.84 : 1.06
+        let scaledW = baseWidth * layoutScale
+        let scaledH = baseHeight * layoutScale
+        let rotatedHalfW = (scaledW * 0.485 + scaledH * 0.13) + 5
+        let rotatedHalfH = (scaledH * 0.485 + scaledW * 0.13) + 10
+        let safeMaxX = max(4, min(canvasW * 0.42, canvasW * 0.5 - rotatedHalfW))
+        let safeMaxY = max(4, min(canvasH * 0.42, canvasH * 0.5 - rotatedHalfH))
+
+        var groupTotals: [String: Int] = [:]
+        for item in visible {
+            let gid = item.slot.stackGroupID ?? (isScattered ? "solo-\(item.slot.slotIndex)" : "default-stack")
+            groupTotals[gid, default: 0] += 1
+        }
+        var groupSeenFromBottom: [String: Int] = [:]
+
+        var projected: [ProjectedCanvasPhoto] = []
+        projected.reserveCapacity(visible.count)
+
+        for (idx, item) in visible.enumerated() {
+            let gid = item.slot.stackGroupID ?? (isScattered ? "solo-\(item.slot.slotIndex)" : "default-stack")
+            let totalInGroup = groupTotals[gid] ?? 1
+            let seen = groupSeenFromBottom[gid, default: 0]
+            groupSeenFromBottom[gid] = seen + 1
+            let depth = max(0, totalInGroup - 1 - seen)
+
+            let stackOffset = Self.canvasStackOffset(forDepth: depth)
+            let depthTaper = max(0.90, 1.0 - CGFloat(min(depth, 4)) * 0.024)
+            let cardW = scaledW * depthTaper
+            let cardH = scaledH * depthTaper
+
+            let rawX = CGFloat(item.slot.normX) * canvasW
+            let rawY = CGFloat(item.slot.normY) * canvasH
+            let clampedX = max(-safeMaxX, min(safeMaxX, rawX))
+            let clampedY = max(-safeMaxY, min(safeMaxY, rawY))
+            let cx = canvasW * 0.5 + clampedX + stackOffset.width
+            let cy = canvasH * 0.5 + clampedY + stackOffset.height
+            let angle = totalInGroup > 1 ? Self.canvasStackAngle(forDepth: depth) : item.slot.angle
+
+            let rad = abs(angle) * .pi / 180.0
+            let cosA = CGFloat(cos(rad))
+            let sinA = CGFloat(sin(rad))
+            let aabbW = cardW * cosA + cardH * sinA
+            let aabbH = cardH * cosA + cardW * sinA
+            let tapeHeadroom = depth == 0 ? cardH * 0.08 : 0
+            let aabb = CGRect(
+                x: cx - aabbW * 0.5,
+                y: cy - aabbH * 0.5 - tapeHeadroom,
+                width: aabbW,
+                height: aabbH + tapeHeadroom
+            )
+
+            projected.append(
+                ProjectedCanvasPhoto(
+                    index: idx,
+                    image: item.image,
+                    center: CGPoint(x: cx, y: cy),
+                    width: cardW,
+                    height: cardH,
+                    angle: angle,
+                    depth: depth,
+                    aabb: aabb
+                )
+            )
+        }
+
+        let doodleFrame = CGRect(
+            x: CGFloat(doodleRect.minX),
+            y: CGFloat(doodleRect.minY),
+            width: CGFloat(doodleRect.width),
+            height: CGFloat(doodleRect.height)
+        )
+
+        var unionRect = doodleFrame
+        for photo in projected {
+            unionRect = unionRect.union(photo.aabb)
+        }
+        unionRect = unionRect.insetBy(dx: -6, dy: -6)
+
+        let scale = min(
+            safeStageW / max(1, unionRect.width),
+            safeStageH / max(1, unionRect.height)
+        )
+        let originX = (safeStageW - unionRect.width * scale) * 0.5
+        let originY = (safeStageH - unionRect.height * scale) * 0.5
+
+        let doodleCenterX = originX + (doodleFrame.midX - unionRect.minX) * scale
+        let doodleCenterY = originY + (doodleFrame.midY - unionRect.minY) * scale
+        let mappedDoodleW = max(4, doodleFrame.width * scale)
+        let mappedDoodleH = max(4, doodleFrame.height * scale)
+
+        return ZStack {
+            ForEach(projected, id: \.index) { photo in
+                let mappedW = max(20, photo.width * scale)
+                let mappedH = max(22, photo.height * scale)
+                let mappedCX = originX + (photo.center.x - unionRect.minX) * scale
+                let mappedCY = originY + (photo.center.y - unionRect.minY) * scale
+
+                WidgetPolaroidPhoto(
+                    image: photo.image,
+                    palette: palette,
+                    dayNumber: entry.dayNumber,
+                    width: mappedW,
+                    height: mappedH,
+                    tiltDegrees: photo.angle,
+                    isCompact: isCompact || mappedW < 74,
+                    seedOffset: photo.index + 1,
+                    showTape: photo.depth == 0
+                )
+                .position(x: mappedCX, y: mappedCY)
+            }
+
+            widgetDoodleImageView(doodle)
+                .frame(width: mappedDoodleW, height: mappedDoodleH)
+                .position(x: doodleCenterX, y: doodleCenterY)
+                .accessibilityHidden(true)
+
+            if !isCompact && overflowCount > 0 {
+                widgetOverflowBadge(extraCount: overflowCount)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.trailing, 4)
+                    .padding(.bottom, 2)
+            }
+        }
+        .frame(width: safeStageW, height: safeStageH)
+    }
+
+    private static func canvasStackOffset(forDepth depth: Int) -> CGSize {
+        let offsets: [CGSize] = [
+            CGSize(width: 0, height: 0),
+            CGSize(width: -5.0, height: 3.5),
+            CGSize(width: 5.5, height: 6.0),
+            CGSize(width: -3.5, height: 8.5),
+            CGSize(width: 2.5, height: 10.0)
+        ]
+        let idx = min(max(0, depth), offsets.count - 1)
+        return offsets[idx]
+    }
+
+    private static func canvasStackAngle(forDepth depth: Int) -> Double {
+        let angles: [Double] = [-2.5, 4.5, -6.0, 5.0]
+        return angles[max(0, depth) % angles.count]
     }
 
     @ViewBuilder
@@ -1322,7 +1566,8 @@ struct XiaoShiJiWidgetEntryView: View {
                         normX: item.normX,
                         normY: item.normY,
                         angle: item.angle,
-                        isScattered: item.isScattered
+                        isScattered: item.isScattered,
+                        stackGroupID: item.stackGroupID
                     )
                     result.append(LoadedWidgetPhoto(slot: slot, image: Image(uiImage: uiImage)))
                 }

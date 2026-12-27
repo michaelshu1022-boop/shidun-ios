@@ -616,7 +616,8 @@ public enum WidgetPhotoCache {
                         normX: item.placement?.normX ?? 0,
                         normY: item.placement?.normY ?? 0,
                         angle: item.placement?.angle ?? 0,
-                        isScattered: scatteredFlag
+                        isScattered: scatteredFlag,
+                        stackGroupID: item.placement?.stackGroupID
                     )
                 )
             }
@@ -653,7 +654,7 @@ public enum WidgetPhotoCache {
         }
     }
 
-    /// 当用户在画布上拖拽、快滑散落、磁吸或收拢照片后，仅轻量更新排布清单（不重新压缩图片）并合并刷新小组件。
+    /// 当用户在画布上拖拽、快滑散落、磁吸或收拢照片后，仅轻量更新排布清单（不重新压缩图片）并即时刷新小组件。
     public static func syncLayout(placements: [PhotoCanvasPlacement], dayNumber: Int) {
         guard let containerURL = AppGroup.containerURL else { return }
         let manifestURL = AppGroup.widgetPhotoManifestURL(dayNumber: dayNumber, in: containerURL)
@@ -668,7 +669,7 @@ public enum WidgetPhotoCache {
             )
         }
 
-        WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetLayoutSync", reloadImmediate: false) {
+        WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetLayoutSync", reloadImmediate: true) {
             guard let existingData = try? Data(contentsOf: manifestURL),
                   let existingManifest = try? JSONDecoder().decode(WidgetPhotoManifest.self, from: existingData),
                   !existingManifest.items.isEmpty else {
@@ -695,7 +696,8 @@ public enum WidgetPhotoCache {
                         normX: p.normX,
                         normY: p.normY,
                         angle: p.angle,
-                        isScattered: scatteredFlag
+                        isScattered: scatteredFlag,
+                        stackGroupID: p.stackGroupID
                     )
                     return (updated, p.zOrder)
                 }

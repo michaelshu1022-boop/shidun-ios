@@ -229,7 +229,7 @@ public final class PreferencesStore {
         let penRaw = defaults.string(forKey: Key.penWidth) ?? PenWidth.medium.rawValue
         self.penWidth = PenWidth(rawValue: penRaw) ?? .medium
 
-        self.hapticsEnabled = defaults.object(forKey: Key.haptics) as? Bool ?? true
+        self.hapticsEnabled = true
         self.hasFinishedFirstRun = defaults.object(forKey: Key.hasFinishedFirstRun) as? Bool ?? false
         self.usesHandDrawnStatusBar = defaults.object(forKey: Key.usesHandDrawnStatusBar) as? Bool ?? false
     }

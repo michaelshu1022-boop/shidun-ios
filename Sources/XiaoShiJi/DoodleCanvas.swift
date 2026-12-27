@@ -484,19 +484,58 @@ private enum DoodlePreviewRenderCache {
 enum WidgetDoodleCache {
 
     private nonisolated static let maxLongSide: CGFloat = 420
+    private static let fallbackCanvasSize = CGSize(width: 345, height: 396)
 
+    private static var activeCanvasSize: CGSize?
     private static var lastSyncedDayNumber: Int?
     private static var lastSyncedDrawing: PKDrawing?
     private static var lastSyncedContainerPath: String?
+    private static var lastSyncedCanvasSize: CGSize?
 
-    static func sync(drawing: PKDrawing, dayNumber: Int, force: Bool = false) {
+    /// 由主屏创作舞台实时上报当前画布尺寸（pt），确保涂鸦导出与拍立得照片严格对齐同一坐标系。
+    static func updateCanvasSize(_ size: CGSize) {
+        guard size.width.isFinite, size.height.isFinite, size.width > 40, size.height > 40 else { return }
+        if let existing = activeCanvasSize,
+           abs(existing.width - size.width) < 1.0,
+           abs(existing.height - size.height) < 1.0 {
+            return
+        }
+        activeCanvasSize = size
+        AppGroup.saveLastStageSize(width: Double(size.width), height: Double(size.height))
+    }
+
+    private static func resolvedCanvasSize(_ explicit: CGSize?) -> CGSize {
+        if let explicit, explicit.width.isFinite, explicit.height.isFinite, explicit.width > 40, explicit.height > 40 {
+            return explicit
+        }
+        if let active = activeCanvasSize {
+            return active
+        }
+        if let stored = AppGroup.loadLastStageSize() {
+            let size = CGSize(width: stored.width, height: stored.height)
+            activeCanvasSize = size
+            return size
+        }
+        return fallbackCanvasSize
+    }
+
+    static func sync(
+        drawing: PKDrawing,
+        dayNumber: Int,
+        canvasSize: CGSize? = nil,
+        force: Bool = false
+    ) {
         guard let containerURL = AppGroup.containerURL else { return }
         let fileURL = AppGroup.widgetDoodleURL(dayNumber: dayNumber, in: containerURL)
+        let effectiveCanvasSize = resolvedCanvasSize(canvasSize)
 
         if !force,
            lastSyncedDayNumber == dayNumber,
            lastSyncedContainerPath == containerURL.path,
-           lastSyncedDrawing == drawing {
+           lastSyncedDrawing == drawing,
+           let prevSize = lastSyncedCanvasSize,
+           abs(prevSize.width - effectiveCanvasSize.width) < 1.0,
+           abs(prevSize.height - effectiveCanvasSize.height) < 1.0 {
             let fileExists = FileManager.default.fileExists(atPath: fileURL.path)
             if drawing.strokes.isEmpty ? !fileExists : fileExists {
                 return
@@ -506,11 +545,13 @@ enum WidgetDoodleCache {
         lastSyncedDayNumber = dayNumber
         lastSyncedDrawing = drawing
         lastSyncedContainerPath = containerURL.path
+        lastSyncedCanvasSize = effectiveCanvasSize
 
         if drawing.strokes.isEmpty {
             WidgetExportQueue.enqueue(name: "XiaoShiJiWidgetDoodleClear", reloadImmediate: true) {
                 try? FileManager.default.removeItem(at: fileURL)
                 AppGroup.setWidgetDoodleHasCustomColors(false, dayNumber: dayNumber)
+                AppGroup.setWidgetDoodleCanvasRect(nil, dayNumber: dayNumber)
                 AppGroup.saveWidgetDoodleFallback(nil, dayNumber: dayNumber)
             }
             return
@@ -524,6 +565,14 @@ enum WidgetDoodleCache {
         // 限制最长边 ≤ 420px，保持 Retina 清晰同时杜绝大画布涂鸦触发 WidgetKit 图片像素面积/内存上限
         let renderScale = min(2.0, max(0.75, maxLongSide / max(1.0, longestSide)))
         let hasCustomColors = DoodleInk.hasCustomColorStrokes(in: drawing)
+        let canvasRect = WidgetDoodleCanvasRect(
+            canvasWidth: Double(effectiveCanvasSize.width),
+            canvasHeight: Double(effectiveCanvasSize.height),
+            minX: Double(insetBounds.minX),
+            minY: Double(insetBounds.minY),
+            width: Double(insetBounds.width),
+            height: Double(insetBounds.height)
+        )
 
         // 锁定浅色 Trait 渲染，避免暗黑模式下 PencilKit 自动反色导致小组件彩墨/模板图失真
         var rendered: UIImage?
@@ -540,7 +589,13 @@ enum WidgetDoodleCache {
             try? png.write(to: fileURL, options: [.atomic, .noFileProtection])
             Self.pruneOldFiles(in: dir, keeping: fileURL.lastPathComponent)
             AppGroup.setWidgetDoodleHasCustomColors(hasCustomColors, dayNumber: dayNumber)
-            AppGroup.saveWidgetDoodleFallback(png, dayNumber: dayNumber, hasCustomColors: hasCustomColors)
+            AppGroup.setWidgetDoodleCanvasRect(canvasRect, dayNumber: dayNumber)
+            AppGroup.saveWidgetDoodleFallback(
+                png,
+                dayNumber: dayNumber,
+                hasCustomColors: hasCustomColors,
+                canvasRect: canvasRect
+            )
         }
     }
 

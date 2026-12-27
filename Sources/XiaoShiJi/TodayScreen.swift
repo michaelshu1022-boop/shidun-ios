@@ -163,7 +163,9 @@ struct TodayScreen: View {
     var body: some View {
         GeometryReader { geo in
             let fullHeight = geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let stageWidth = max(220, geo.size.width - Metrics.pagePadding * 2)
             let stageHeight = max(360, min(440, fullHeight * 0.47))
+            let stageSize = CGSize(width: stageWidth, height: stageHeight)
 
             ZStack {
                 PaperBackground(colorScheme: colorScheme, surface: preferences.surface)
@@ -206,6 +208,26 @@ struct TodayScreen: View {
                 .scrollDismissesKeyboard(.interactively)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear {
+                WidgetDoodleCache.updateCanvasSize(stageSize)
+                if isViewingToday && hasDoodle {
+                    WidgetDoodleCache.sync(
+                        drawing: activeDrawing,
+                        dayNumber: activeDayNumber,
+                        canvasSize: stageSize
+                    )
+                }
+            }
+            .onChange(of: stageSize) { _, nextSize in
+                WidgetDoodleCache.updateCanvasSize(nextSize)
+                if isViewingToday && hasDoodle {
+                    WidgetDoodleCache.sync(
+                        drawing: activeDrawing,
+                        dayNumber: activeDayNumber,
+                        canvasSize: nextSize
+                    )
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 bottomCalendarBar
             }
@@ -455,9 +477,9 @@ struct TodayScreen: View {
     // MARK: - 10 套手绘纸色圆点快切条
 
     private var surfacePickerBar: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     ForEach(Array(PaperSurface.allCases.enumerated()), id: \.element.id) { idx, surface in
                         let previewPalette = SurfacePalette(surface: surface, colorScheme: colorScheme)
                         let selected = preferences.surface == surface
@@ -467,36 +489,60 @@ struct TodayScreen: View {
                         } label: {
                             VStack(spacing: 4) {
                                 ZStack {
+                                    if selected {
+                                        // 柔和手绘双圈光环：替代生硬方框，贴合鹅卵石圆点形态并随切换流体滑移
+                                        SketchCircle(wobble: 1.45, seed: seed + 3.1)
+                                            .fill(palette.ink.opacity(palette.isDark ? 0.14 : 0.08))
+                                            .overlay {
+                                                SketchCircle(wobble: 1.45, seed: seed + 3.1)
+                                                    .stroke(
+                                                        palette.ink.opacity(0.90),
+                                                        style: StrokeStyle(lineWidth: 2.0, lineCap: .round, lineJoin: .round)
+                                                    )
+                                            }
+                                            .frame(width: 38, height: 38)
+                                            .matchedGeometryEffect(id: "activeSurfaceRing", in: stripNamespace)
+                                    }
+
                                     SketchCircle(wobble: 1.25, seed: seed)
                                         .fill(previewPalette.background)
                                         .frame(width: 28, height: 28)
                                         .overlay {
                                             SketchCircle(wobble: 1.25, seed: seed)
                                                 .stroke(
-                                                    previewPalette.ink.opacity(0.50),
-                                                    style: StrokeStyle(lineWidth: 1.35, lineCap: .round, lineJoin: .round)
+                                                    previewPalette.ink.opacity(selected ? 0.85 : 0.45),
+                                                    style: StrokeStyle(lineWidth: selected ? 1.5 : 1.25, lineCap: .round, lineJoin: .round)
                                                 )
                                         }
+                                        .scaleEffect(selected ? 1.04 : 0.98)
+
                                     SketchCircle(wobble: 0.45, seed: seed + 2.1)
                                         .fill(previewPalette.ink)
                                         .frame(width: 7.5, height: 7.5)
+                                        .scaleEffect(selected ? 1.16 : 1.0)
+                                }
+                                .frame(width: 44, height: 40)
+
+                                VStack(spacing: 2) {
+                                    Text(surface.title)
+                                        .font(GrugFont.micro)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .foregroundStyle(selected ? palette.ink : palette.soft.opacity(0.84))
+
                                     if selected {
-                                        SketchBorder(
-                                            color: palette.ink,
-                                            lineWidth: 1.8,
-                                            wobble: 1.35,
-                                            seed: seed + 3.1
-                                        )
-                                        .frame(width: 36, height: 36)
+                                        SketchUnderline(seed: seed + 4.3)
+                                            .stroke(
+                                                palette.ink.opacity(0.76),
+                                                style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                                            )
+                                            .frame(width: 18, height: 3)
+                                            .matchedGeometryEffect(id: "activeSurfaceUnderline", in: stripNamespace)
+                                    } else {
+                                        Color.clear
+                                            .frame(width: 18, height: 3)
                                     }
                                 }
-                                .frame(width: 44, height: 38)
-
-                                Text(surface.title)
-                                    .font(GrugFont.micro)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .foregroundStyle(selected ? palette.ink : palette.soft)
                             }
                             .contentShape(Rectangle())
                         }
@@ -505,7 +551,7 @@ struct TodayScreen: View {
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 6)
                 .padding(.top, 6)
             }
 
@@ -534,30 +580,6 @@ struct TodayScreen: View {
                         )
                     }
                     .buttonStyle(.grugPress)
-
-                    Button {
-                        preferences.hapticsEnabled.toggle()
-                        if preferences.hapticsEnabled {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
-                    } label: {
-                        Text(preferences.hapticsEnabled ? "触感 · 开" : "触感 · 关")
-                            .font(GrugFont.micro)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(preferences.hapticsEnabled ? palette.ink.opacity(0.86) : palette.soft)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                SketchFrame(wobble: 1.1, seed: 3.4)
-                                    .stroke(
-                                        preferences.hapticsEnabled ? palette.ink.opacity(0.32) : palette.ink.opacity(0.18),
-                                        style: StrokeStyle(lineWidth: 1.1, lineCap: .round)
-                                    )
-                            )
-                    }
-                    .buttonStyle(.grugPress)
-                    .accessibilityLabel(preferences.hapticsEnabled ? "轻触反馈已开启，轻点关闭" : "轻触反馈已关闭，轻点开启")
 
                     Button {
                         preferences.usesHandDrawnStatusBar.toggle()
@@ -807,31 +829,36 @@ struct TodayScreen: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                GrugIcon(icon, size: icon == .photo ? 13.5 : 12.5, lineWidth: 1.65)
+                GrugIcon(icon, size: icon == .photo ? 13.5 : 12.5, lineWidth: isSelected ? 1.8 : 1.55)
+                    .foregroundStyle(isSelected ? accentColor : palette.soft.opacity(0.76))
                     .scaleEffect(isSelected ? 1.06 : 0.94)
                     .rotationEffect(.degrees(isSelected ? (icon == .pen ? -6 : 3) : 0))
                 Text(title)
                     .font(GrugFont.micro)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+                    .foregroundStyle(isSelected ? palette.ink : palette.soft.opacity(0.76))
             }
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(isSelected ? palette.ink : palette.soft.opacity(0.76))
             .scaleEffect(isSelected ? 1.02 : 0.97)
             .padding(.horizontal, 11)
             .frame(minHeight: 30)
             .background {
                 if isSelected {
-                    SketchFrame(wobble: 1.2, seed: seed)
-                        .fill(palette.card.opacity(0.96))
-                        .overlay(
-                            SketchFrame(wobble: 1.2, seed: seed)
-                                .stroke(
-                                    accentColor.opacity(0.78),
-                                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-                                )
-                        )
-                        .matchedGeometryEffect(id: "stageModeActivePill-\(activeDayNumber)", in: stripNamespace)
+                    ZStack {
+                        SketchFrame(wobble: 1.2, seed: seed)
+                            .fill(palette.card.opacity(0.96))
+                        SketchFrame(wobble: 1.2, seed: seed)
+                            .fill(accentColor.opacity(palette.isDark ? 0.16 : 0.08))
+                    }
+                    .overlay(
+                        SketchFrame(wobble: 1.2, seed: seed)
+                            .stroke(
+                                accentColor.opacity(0.80),
+                                style: StrokeStyle(lineWidth: 1.55, lineCap: .round, lineJoin: .round)
+                            )
+                    )
+                    .matchedGeometryEffect(id: "stageModeActivePill-\(activeDayNumber)", in: stripNamespace)
                 }
             }
             .frame(minWidth: 44, minHeight: 34)
